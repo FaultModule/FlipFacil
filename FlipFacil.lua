@@ -103,6 +103,17 @@ local function Money(copper)
   return neg and ("-" .. s) or s
 end
 
+-- versao sem cores/texturas, para exportar em CSV
+local function MoneyPlain(copper)
+  if not copper then return "" end
+  copper = math.floor(copper + 0.5)
+  local neg = copper < 0
+  if neg then copper = -copper end
+  local g, sv, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+  local s = (g > 0 and (g .. "g ") or "") .. ((g > 0 or sv > 0) and (sv .. "s ") or "") .. c .. "c"
+  return neg and ("-" .. s) or s
+end
+
 local function Fee()
   return (DB and DB.fee or 0) / 100
 end
@@ -114,6 +125,8 @@ local function ItemName(id)
   return n
 end
 
+local HIST_CAP = 5000
+
 local function SavePrice(id, price)
   if not DB or not id or not price or price <= 0 then return end
   local now = time()
@@ -123,6 +136,9 @@ local function SavePrice(id, price)
   DB.prices[id] = { p = price, t = now }
   local n = ItemName(id)
   if n then DB.byName[n] = { p = price, t = now } end
+
+  DB.history[#DB.history + 1] = { id = id, n = n, p = price, t = now }
+  if #DB.history > HIST_CAP then table.remove(DB.history, 1) end
 end
 
 -- retorna preco, antigo(bool)
@@ -148,6 +164,39 @@ local function Color(pct)
   if pct >= 10 then return "|cff00ff00" end
   if pct >= 3 then return "|cffffff00" end
   return "|cffff4040"
+end
+
+---------------------------------------------------------------------------
+-- Minhas compras (custo real pago, pra saber o preco minimo de venda)
+---------------------------------------------------------------------------
+-- preco minimo de venda pra bater a margem configurada, dado o custo pago
+local function TargetSell(unitCost)
+  return unitCost * (1 + (DB.margin or 15) / 100) / (1 - Fee())
+end
+
+-- extrai id, nome, preco e quantidade de "[Item Link] preco quantidade"
+local function ParseBuyArgs(arg)
+  local id = tonumber(arg:match("item:(%d+)"))
+  if not id then return nil end
+  local name = arg:match("%[(.-)%]")
+  local rest = arg:match("|r%s*(.*)$") or ""
+  local price, qty = rest:match("(%d+)%s*(%d*)")
+  return id, name, tonumber(price), tonumber(qty)
+end
+
+local function RegisterPurchase(id, name, unitPrice, qty)
+  qty = qty or 1
+  local p = DB.purchases[id]
+  if p then
+    local totalQty = p.qty + qty
+    p.unit = math.floor((p.unit * p.qty + unitPrice * qty) / totalQty + 0.5)
+    p.qty = totalQty
+    p.t = time()
+    if name then p.n = name end
+  else
+    DB.purchases[id] = { unit = unitPrice, qty = qty, t = time(), n = name }
+  end
+  return DB.purchases[id]
 end
 
 ---------------------------------------------------------------------------
@@ -209,6 +258,12 @@ local function AddLines(tt, link)
     Line("Leilao (menor):", Money(ah) .. (ahStale and " |cff888888(antigo)|r" or ""))
   end
 
+  local bought = DB.purchases[id]
+  if bought then
+    Line("Comprado (media):", Money(bought.unit) .. "  x" .. bought.qty)
+    Line("Venda minima p/ lucro:", Money(TargetSell(bought.unit)))
+  end
+
   local de, missing, ilvl, deStale = DisenchantValue(link)
   if de then
     local limit = de / (1 + (DB.margin or 15) / 100)
@@ -265,43 +320,85 @@ local function StaleTag(a, b)
   return (a or b) and (GRAY .. " (antigo)" .. END) or ""
 end
 
+-- ordena do mais lucrativo pro menos; sem preco vai pro fim
+local function BySortPct(a, b)
+  if a.pct == nil then return false end
+  if b.pct == nil then return true end
+  return a.pct > b.pct
+end
+
 local function BuildReport()
   local L = {}
   local fee = Fee()
-  L[#L + 1] = GOLD .. "ESSENCIAS" .. END .. GRAY .. "  (taxa " .. (DB.fee or 0) .. "%)" .. END
+  L[#L + 1] = GOLD .. "ESSENCIAS" .. END .. GRAY .. "  (taxa " .. (DB.fee or 0) .. "%, melhores primeiro)" .. END
+  local eRows = {}
   for _, e in ipairs(ESSENCES) do
     local l, ls = Price(e[2])
     local g, gs = Price(e[3])
-    if not l or not g then
-      L[#L + 1] = "  " .. e[1] .. ": " .. GRAY .. "sem preco" .. END
-    else
+    local row = { name = e[1] }
+    if l and g then
       local p1 = 3 * l * (1 - fee) - g   -- Greater -> 3 Lesser
       local p2 = g * (1 - fee) - 3 * l   -- 3 Lesser -> Greater
       local how, profit, cost
       if p1 >= p2 then how, profit, cost = "Greater -> 3 Lesser", p1, g
       else how, profit, cost = "3 Lesser -> Greater", p2, 3 * l end
-      local pct = Pct(profit, cost)
-      L[#L + 1] = string.format("  %s: %s%s  %s (%.0f%%)%s%s",
-        e[1], Color(pct), how, Money(profit), pct, END, StaleTag(ls, gs))
-      L[#L + 1] = GRAY .. "      Greater " .. Money(g) .. "   |   3 Lesser " .. Money(3 * l) .. END
+      row.pct = Pct(profit, cost)
+      row.line1 = string.format("  %s: %s%s  %s (%.0f%%)%s%s",
+        e[1], Color(row.pct), how, Money(profit), row.pct, END, StaleTag(ls, gs))
+      row.line2 = GRAY .. "      Greater " .. Money(g) .. "   |   3 Lesser " .. Money(3 * l) .. END
+    else
+      row.line1 = "  " .. e[1] .. ": " .. GRAY .. "sem preco" .. END
     end
+    eRows[#eRows + 1] = row
+  end
+  table.sort(eRows, BySortPct)
+  for _, row in ipairs(eRows) do
+    L[#L + 1] = row.line1
+    if row.line2 then L[#L + 1] = row.line2 end
   end
 
   L[#L + 1] = " "
-  L[#L + 1] = GOLD .. "TECIDOS -> BOLT" .. END
+  L[#L + 1] = GOLD .. "TECIDOS -> BOLT" .. END .. GRAY .. "  (melhores primeiro)" .. END
+  local bRows = {}
   for _, b in ipairs(BOLTS) do
     local c, cs = Price(b[2])
     local bolt, bs = Price(b[3])
-    if not c or not bolt then
-      L[#L + 1] = "  " .. b[1] .. ": " .. GRAY .. "sem preco" .. END
-    else
+    local row = { name = b[1] }
+    if c and bolt then
       local cost = c * b[4]
       local profit = bolt * (1 - fee) - cost
-      local pct = Pct(profit, cost)
-      L[#L + 1] = string.format("  %s: %sLucro %s (%.0f%%)%s%s",
-        b[1], Color(pct), Money(profit), pct, END, StaleTag(cs, bs))
-      L[#L + 1] = GRAY .. "      " .. b[4] .. "x tecido " .. Money(cost) .. "  |  Bolt " .. Money(bolt)
+      row.pct = Pct(profit, cost)
+      row.line1 = string.format("  %s: %sLucro %s (%.0f%%)%s%s",
+        b[1], Color(row.pct), Money(profit), row.pct, END, StaleTag(cs, bs))
+      row.line2 = GRAY .. "      " .. b[4] .. "x tecido " .. Money(cost) .. "  |  Bolt " .. Money(bolt)
         .. "  |  tecido ate " .. Money(bolt * (1 - fee) / b[4]) .. END
+    else
+      row.line1 = "  " .. b[1] .. ": " .. GRAY .. "sem preco" .. END
+    end
+    bRows[#bRows + 1] = row
+  end
+  table.sort(bRows, BySortPct)
+  for _, row in ipairs(bRows) do
+    L[#L + 1] = row.line1
+    if row.line2 then L[#L + 1] = row.line2 end
+  end
+
+  L[#L + 1] = " "
+  L[#L + 1] = GOLD .. "MINHAS COMPRAS" .. END
+  local pRows = {}
+  for id, p in pairs(DB.purchases or {}) do
+    pRows[#pRows + 1] = { id = id, p = p }
+  end
+  table.sort(pRows, function(a, b)
+    return (a.p.n or tostring(a.id)) < (b.p.n or tostring(b.id))
+  end)
+  if #pRows == 0 then
+    L[#L + 1] = "  " .. GRAY .. "nenhuma (use /ff comprei [item] preco)" .. END
+  else
+    for _, row in ipairs(pRows) do
+      local p = row.p
+      L[#L + 1] = string.format("  %s: comprado %s x%d  ->  venda minima %s",
+        p.n or NAMES[row.id] or tostring(row.id), Money(p.unit), p.qty, Money(TargetSell(p.unit)))
     end
   end
 
@@ -504,6 +601,99 @@ StartScan = function()
 end
 
 ---------------------------------------------------------------------------
+-- Exportar log (o WoW nao deixa addon gravar arquivo direto no disco;
+-- essa janela so mostra um texto em CSV pronto pra copiar e colar num
+-- .csv/.txt fora do jogo. O historico tambem fica salvo de verdade em
+-- WTF\Account\<SUACONTA>\SavedVariables\FlipFacil.lua, atualizado a
+-- cada /reload ou logout)
+---------------------------------------------------------------------------
+local exportWin, exportBox
+
+local function BuildLogText()
+  local L = { "data;hora;item;id;preco_cobre;preco" }
+  for _, h in ipairs(DB.history or {}) do
+    L[#L + 1] = table.concat({
+      date("%Y-%m-%d", h.t), date("%H:%M:%S", h.t), h.n or "?", h.id, h.p, MoneyPlain(h.p),
+    }, ";")
+  end
+  return table.concat(L, "\n")
+end
+
+local function CreateExportWindow()
+  if exportWin then return end
+  local ok, f = pcall(CreateFrame, "Frame", "FlipFacilExportFrame", UIParent, "BackdropTemplate")
+  if not ok then f = CreateFrame("Frame", "FlipFacilExportFrame", UIParent) end
+  exportWin = f
+  f:SetSize(520, 420)
+  f:SetPoint("CENTER")
+  f:SetFrameStrata("DIALOG")
+  f:SetClampedToScreen(true)
+  if f.SetBackdrop then
+    f:SetBackdrop({
+      bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true, tileSize = 16, edgeSize = 16,
+      insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    f:SetBackdropColor(0, 0, 0, 0.9)
+  end
+  f:SetMovable(true)
+  f:EnableMouse(true)
+  f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", f.StartMoving)
+  f:SetScript("OnDragStop", f.StopMovingOrSizing)
+
+  local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  title:SetPoint("TOPLEFT", 12, -10)
+  title:SetText("FlipFacil - log (Ctrl+A, Ctrl+C e cole num .csv)")
+
+  local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", -2, -2)
+  close:SetScript("OnClick", function() f:Hide() end)
+
+  local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", 12, -36)
+  scroll:SetPoint("BOTTOMRIGHT", -30, 12)
+
+  local edit = CreateFrame("EditBox", nil, scroll)
+  edit:SetMultiLine(true)
+  edit:SetFontObject(ChatFontNormal)
+  edit:SetWidth(460)
+  edit:SetAutoFocus(false)
+  edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+  scroll:SetScrollChild(edit)
+  exportBox = edit
+end
+
+local function ShowExportWindow()
+  CreateExportWindow()
+  exportBox:SetText(BuildLogText())
+  exportBox:HighlightText()
+  exportBox:SetFocus()
+  exportWin:Show()
+end
+
+---------------------------------------------------------------------------
+-- Deteccao automatica de compra
+---------------------------------------------------------------------------
+-- Itens empilhaveis (po/essencia/farpa/tecido) sao "commodities" na AH
+-- nova: o jogo chama StartCommoditiesPurchase antes de confirmar. A gente
+-- anota preco e quantidade ali, e grava quando a compra realmente completa
+-- (evento COMMODITY_PURCHASE_SUCCEEDED). Se cancelar/falhar, descarta.
+local pendingBuy
+
+if C_AuctionHouse and C_AuctionHouse.StartCommoditiesPurchase then
+  pcall(hooksecurefunc, C_AuctionHouse, "StartCommoditiesPurchase", function(itemID, quantity)
+    if not itemID or not quantity or quantity <= 0 then return end
+    local info = C_AuctionHouse.GetCommoditySearchResultInfo and C_AuctionHouse.GetCommoditySearchResultInfo(itemID, 1)
+    local unit = info and info.unitPrice
+    if unit then
+      pendingBuy = { id = itemID, qty = quantity, unit = unit }
+    end
+  end)
+end
+
+---------------------------------------------------------------------------
 -- Comandos
 ---------------------------------------------------------------------------
 local function Help()
@@ -511,24 +701,32 @@ local function Help()
   Say("  /ff  - abre/fecha a janela")
   Say("  /ff pesquisar  - pesquisa todos os itens (com o leilao aberto)")
   Say("  /ff chat  - mostra o relatorio no chat")
+  Say("  /ff log  - abre o historico de pesquisas em CSV, pronto pra copiar")
   Say("  /ff taxa N  - taxa do leilao em % (agora: " .. (DB.fee or 0) .. ")")
   Say("  /ff margem N  - lucro minimo em % para 'compre ate' (agora: " .. (DB.margin or 15) .. ")")
   Say("  /ff reset  - volta a janela para o canto direito")
   Say("  /ff limpar  - apaga os precos guardados")
+  Say("  /ff limparlog  - apaga o historico de pesquisas")
+  Say("  /ff comprei [item] preco [qtd]  - registra o preco que voce pagou")
+  Say("  /ff vendi [item]  - remove o registro de compra desse item")
+  Say("  /ff limparcompras  - apaga todos os registros de compra")
 end
 
 SLASH_FLIPFACIL1 = "/ff"
 SLASH_FLIPFACIL2 = "/flipfacil"
 SlashCmdList.FLIPFACIL = function(msg)
   if not DB then return end
-  msg = (msg or ""):lower()
-  local cmd, arg = msg:match("^(%S*)%s*(.-)$")
+  -- nao usa lower() no msg inteiro: o link do item (|H...|h) diferencia maiusculas/minusculas
+  local cmdRaw, arg = (msg or ""):match("^(%S*)%s*(.-)$")
+  local cmd = cmdRaw:lower()
   if cmd == "" then
     ToggleWindow()
   elseif cmd == "pesquisar" then
     ShowWindow() StartScan()
   elseif cmd == "chat" then
     for _, line in ipairs(BuildReport()) do Say(line) end
+  elseif cmd == "log" then
+    ShowExportWindow()
   elseif cmd == "taxa" and tonumber(arg) then
     DB.fee = tonumber(arg) Say("taxa do leilao agora e " .. DB.fee .. "%") RefreshWindow()
   elseif cmd == "margem" and tonumber(arg) then
@@ -539,6 +737,30 @@ SlashCmdList.FLIPFACIL = function(msg)
     ShowWindow()
   elseif cmd == "limpar" then
     DB.prices, DB.byName = {}, {} Say("precos apagados.") RefreshWindow()
+  elseif cmd == "limparlog" then
+    DB.history = {} Say("historico de pesquisas apagado.")
+  elseif cmd == "comprei" then
+    local id, name, price, qty = ParseBuyArgs(arg)
+    if not id or not price or price <= 0 then
+      Say("uso: /ff comprei [item] precoUnitario [quantidade]  (shift-clique o item no comando)")
+    else
+      name = name or ItemName(id) or NAMES[id]
+      local p = RegisterPurchase(id, name, price, qty)
+      Say(string.format("%s: custo medio %s x%d  ->  venda minima %s",
+        name or tostring(id), Money(p.unit), p.qty, Money(TargetSell(p.unit))))
+      RefreshWindow()
+    end
+  elseif cmd == "vendi" then
+    local id = tonumber(arg:match("item:(%d+)"))
+    if id and DB.purchases[id] then
+      DB.purchases[id] = nil
+      Say("registro de compra removido.")
+      RefreshWindow()
+    else
+      Say("uso: /ff vendi [item]  (shift-clique o item; precisa ter um registro de compra)")
+    end
+  elseif cmd == "limparcompras" then
+    DB.purchases = {} Say("registros de compra apagados.") RefreshWindow()
   else
     Help()
   end
@@ -551,7 +773,8 @@ local f = CreateFrame("Frame")
 local function SafeRegister(ev) pcall(f.RegisterEvent, f, ev) end
 for _, ev in ipairs({ "ADDON_LOADED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
   "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
-  "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED" }) do
+  "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
+  "COMMODITY_PURCHASE_SUCCEEDED", "COMMODITY_PURCHASE_FAILED" }) do
   SafeRegister(ev)
 end
 
@@ -571,6 +794,8 @@ f:SetScript("OnEvent", function(_, event, arg1)
       DB = FlipFacilDB
       DB.prices = DB.prices or {}
       DB.byName = DB.byName or {}
+      DB.history = DB.history or {}
+      DB.purchases = DB.purchases or {}
       DB.fee = DB.fee or 0
       DB.margin = DB.margin or 15
       if DB.shown == nil then DB.shown = true end
@@ -612,6 +837,16 @@ f:SetScript("OnEvent", function(_, event, arg1)
       local info = C_AuctionHouse.GetItemSearchResultInfo(arg1, 1)
       if info and info.buyoutPrice then SavePrice(arg1.itemID, info.buyoutPrice) end
     end
+  elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
+    if pendingBuy then
+      local name = ItemName(pendingBuy.id) or NAMES[pendingBuy.id]
+      local p = RegisterPurchase(pendingBuy.id, name, pendingBuy.unit, pendingBuy.qty)
+      Say(string.format("compra detectada: %s  custo medio %s x%d  ->  venda minima %s",
+        name or tostring(pendingBuy.id), Money(p.unit), p.qty, Money(TargetSell(p.unit))))
+      pendingBuy = nil
+    end
+  elseif event == "COMMODITY_PURCHASE_FAILED" then
+    pendingBuy = nil
   end
   QueueRefresh()
 end)
