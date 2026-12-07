@@ -458,7 +458,8 @@ local function CreateWindow()
   if not ok then frame = CreateFrame("Frame", "FlipFacilFrame", UIParent) end
   win = frame
   win:SetSize(400, 300)
-  win:SetFrameStrata("MEDIUM")
+  win:SetFrameStrata("HIGH") -- acima dos componentes normais do jogo (barras de acao, etc.)
+  win:SetFrameLevel(100)
   win:SetClampedToScreen(true)
   if win.SetBackdrop then
     win:SetBackdrop({

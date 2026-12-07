@@ -19,6 +19,8 @@
   `C_AuctionHouse.StartCommoditiesPurchase` + eventos
   `COMMODITY_PURCHASE_SUCCEEDED`/`FAILED`. `/ff comprei` continua existindo
   como registro manual/reserva.
+- Janela: `FrameStrata` mudado pra `HIGH` (antes `MEDIUM`), pra abrir acima
+  da maioria dos componentes do jogo (barras de ação, etc.).
 
 ## 1.1
 

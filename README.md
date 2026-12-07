@@ -20,8 +20,9 @@ pesquisa automática do próprio addon), e guarda isso entre sessões.
      limite.
    - comparação Lesser ↔ Greater quando o item é uma essência.
 
-2. **Janela de relatório** (`/ff`) — mostra, sempre do mais lucrativo pro
-   menos lucrativo:
+2. **Janela de relatório** (`/ff`) — fica em `FrameStrata` `HIGH` (acima da
+   maioria dos componentes do jogo, como barras de ação), mostrando sempre
+   do mais lucrativo pro menos lucrativo:
    - arbitragem entre essências Lesser e Greater (comprar uma, "equivaler"
      na outra forma e vender);
    - conversão de tecido cru em Bolt (Tailoring);
@@ -101,7 +102,8 @@ Todos os IDs estão na tabela `ID` no topo de `FlipFacil.lua`.
   (0.20/0.75). Itens raros (azul) usam só a farpa.
 - **Essência Lesser↔Greater**: compara o lucro de comprar 1 Greater e tratar
   como equivalente a 3 Lesser (`p1`) contra comprar 3 Lesser e tratar como 1
-  Greater (`p2`); usa o que der mais lucro.
+  Greater (`p2`); usa o que der mais lucro. **Isso é só inteligência de
+  mercado** — não existe receita no jogo que converta uma na outra.
 - **Tecido → Bolt**: lucro = preço do Bolt (menos taxa) − custo das N
   unidades de tecido cru que entram na receita.
 - **Cores**: verde ≥ 10% de lucro, amarelo ≥ 3%, vermelho abaixo disso.
