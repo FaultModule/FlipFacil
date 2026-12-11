@@ -1,5 +1,7 @@
 # Changelog
 
+# v2
+
 ## 1.2 (não lançado)
 
 - `DB.history`: registra cada preço novo encontrado (item, id, preço,
@@ -41,7 +43,7 @@
     mais (o Forever mudou algumas e tem novas); no login o addon tenta
     conferir cada receita do catálogo pela API (`GetRecipeSchematic`).
     Substitui as receitas prontas (`PRESETS`: fundição da Mining e `Red
-    Mageweave Bag`, que segue favoritada por padrão), que ficam só de
+Mageweave Bag`, que segue favoritada por padrão), que ficam só de
     reserva se o arquivo não carregar (o chat avisa). Substitui também a
     antiga tabela `CRAFTS`, que nunca foi lançada.
   - Itens de coleta na janela Receitas: Herbalism (ervas), Mining
