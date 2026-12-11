@@ -21,6 +21,229 @@
   como registro manual/reserva.
 - Janela: `FrameStrata` mudado pra `HIGH` (antes `MEDIUM`), pra abrir acima
   da maioria dos componentes do jogo (barras de ação, etc.).
+- **Receitas favoritas de qualquer profissão**: nova seção "FAVORITOS" no
+  topo do relatório, com o lucro de comprar os materiais, fazer e vender
+  cada receita escolhida (mais lucrativa primeiro; "minério até X" em
+  receita de um material só).
+  - Importação automática das receitas ao abrir a janela de qualquer
+    profissão (`C_TradeSkillUI`), inclusive link de profissão de outro
+    jogador. Catálogo salvo em `DB.recipes`, compartilhado entre os
+    personagens da conta.
+  - **Catálogo de todas as profissões** (`Catalogo.lua`, arquivo novo —
+    feche e abra o jogo depois de atualizar; o `/reload` não carrega
+    arquivo novo): as 1099 receitas do Classic que fazem item (Alchemy,
+    Blacksmithing, Cooking, Enchanting, Engineering, First Aid,
+    Leatherworking, Mining, Tailoring) aparecem na janela Receitas e podem
+    ser favoritadas sem ter a profissão (antes só entravam as profissões
+    que você abriu, ou pelo link de outro jogador). Base: wow-classic-items
+    (MIT), conferida com os dados de receitas do Zygor do Forever e com as
+    receitas lidas do seu jogo. A receita lida do jogo continua valendo
+    mais (o Forever mudou algumas e tem novas); no login o addon tenta
+    conferir cada receita do catálogo pela API (`GetRecipeSchematic`).
+    Substitui as receitas prontas (`PRESETS`: fundição da Mining e `Red
+    Mageweave Bag`, que segue favoritada por padrão), que ficam só de
+    reserva se o arquivo não carregar (o chat avisa). Substitui também a
+    antiga tabela `CRAFTS`, que nunca foi lançada.
+  - Itens de coleta na janela Receitas: Herbalism (ervas), Mining
+    (minérios, pedras, gemas), Skinning (couros, escamas) e Fishing
+    (peixes), com preço e giro. Clicar acompanha o preço (seção OUTROS); o
+    tooltip mostra as receitas que usam o item, com o lucro de cada.
+    `/ff fav [erva]` também acompanha o preço.
+  - Item feito por duas receitas (`Gold Bar` e `Truesilver Bar`: fundir ou
+    transmutar; `Essence of Water`/`Essence of Earth`; `Gordok Ogre Suit`)
+    aparece duas vezes, cada uma um favorito (a segunda com a chave
+    `-feitiço` em `DB.favs`).
+  - Preço aproximado de NPC (`NPC ~`) pra 46 materiais de vendedor
+    (frascos, linhas, tintas, temperos...) até você abrir o vendedor —
+    sem isso, toda poção ficava "sem preço" pra quem nunca abriu um
+    vendedor de frasco. Vale também na lista de compras da janela Upar.
+  - Janela Receitas: só cria as linhas que cabem na tela e troca o conteúdo
+    ao rolar (a lista passou de mil linhas). **Marcar todas** vai até 300
+    de uma vez (uma profissão inteira) e também marca os itens de coleta.
+  - Extrato: a fabricação estimada (`fez ~N`) só usa receita do catálogo de
+    profissão que algum personagem seu tem.
+  - Correção: ler uma profissão guardava uma receita por item, e a última
+    lida apagava as outras (ler a Alchemy apagaria a fundição de `Gold Bar`
+    da Mining). Agora a segunda receita do mesmo item fica em
+    `DB.recipes[-feitiço]`, com a mesma chave de favorito do catálogo.
+  - Correção: receita que usa o próprio produto (`The Mortar: Reloaded`,
+    que recarrega o `Goblin Mortar`) tomava o lugar da receita do item.
+    Agora não é lida, e a que já estava salva sai ao carregar.
+  - Janela "Receitas" (`/ff receitas` ou botão): busca, filtro por
+    profissão e por todas/favoritas/aprendidas, estrela de favorito e lucro
+    por linha.
+  - `/ff fav [item]`: favorita pela linha de comando — produto, material de
+    uma receita só (ex.: minério → barra) ou, sem receita conhecida, só
+    acompanha o preço (seção "OUTROS"; substitui a antiga tabela `WATCH`,
+    que nunca foi lançada).
+  - `/ff receita [Produto] = 2 [Material] ...`: cria receita na mão.
+  - `/ff limparreceitas`: apaga o catálogo importado (favoritos ficam).
+- Tooltip: em itens ligados aos favoritos, mostra o lucro de transformar o
+  item (ex.: `Copper Ore` → `-> Copper Bar: 10s (50%)`) e o custo pra fazer.
+- Preço de vendedor (NPC): abrir um vendedor guarda o preço de tudo que ele
+  vende; material de NPC entra no custo das receitas (`(NPC)` no relatório).
+- Pesquisa automática: botão/comando "Pesquisar favoritos"
+  (`/ff pesquisar fav`), só com os itens dos favoritos; as buscas passam a
+  ser montadas na hora, sem repetir busca já coberta por outra.
+- **Janela principal interativa** (antes era um bloco de texto):
+  - uma linha por item, com ícone, nome e lucro em ouro e % na cor do
+    lucro; seções com contagem que se escondem/mostram com um clique (fica
+    salvo, e a seção escondida mostra o melhor %);
+  - tooltip em cada linha com a conta inteira e a idade de cada preço;
+  - clique na linha: atualiza só os preços daquela linha e deixa o item
+    pra comprar na tela do leilão (busca exata pela barra do próprio
+    leilão; troca pra aba Comprar se precisar); Shift+clique: link no chat;
+    botão direito: tira dos favoritos/OUTROS; linha "nenhum favorito" abre a
+    janela Receitas;
+  - ícone de relógio em preço com mais de 1 hora;
+  - botões Pesquisar tudo (vira **Parar** durante a pesquisa) / Pesquisar
+    favoritos / Receitas / **?** (ajuda rápida);
+  - barra de status com o progresso da pesquisa e "Última pesquisa: há X";
+  - rodapé com **taxa do leilão e margem editáveis** (antes só por comando)
+    e legenda das cores;
+  - rolagem quando passa de 80% da altura da tela.
+- Fim da pesquisa (tudo/favoritos): resumo no chat com os 3 favoritos que
+  mais dão lucro.
+- **Atualizar uma seção só**: setinhas ao lado do título de cada seção da
+  janela (FAVORITOS, ESSENCIAS, TECIDOS -> BOLT, MINHAS COMPRAS, POS,
+  OUTROS) pesquisam só os itens dela; também por comando,
+  `/ff pesquisar essencias|tecidos|pos|compras|outros`. As buscas de cada
+  seção ficam em `SECTION_SCAN`, e Pesquisar tudo/favoritos passam a ser
+  só a soma das seções (`SCAN_SETS`), com as mesmas buscas de antes.
+- **Extrato** (`/ff extrato` ou botão **Extrato** no topo da janela): log
+  de quanto saiu e quanto voltou no leilão, com o saldo em verde ou
+  vermelho, por período (hoje / 7 dias / 30 dias / tudo) e por item.
+  - Compras: commodity (agora com o preço final do `COMMODITY_PRICE_UPDATED`,
+    somando todos os lotes — também melhora o custo médio de "minhas
+    compras") e compra direta de item (`PlaceBid` +
+    `AUCTION_HOUSE_PURCHASE_COMPLETED`).
+  - Vendas: "a receber" assim que o jogo avisa que achou comprador
+    (`AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION`, ligado ao anúncio pelos
+    hooks de `PostCommodity`/`PostItem`); valor exato quando o dinheiro é
+    pego no correio (nota do leilão via `GetInboxInvoiceInfo`, hooks em
+    `TakeInboxMoney`/`AutoLootMailItem`, sem contar duas vezes cliques
+    repetidos).
+  - Depósito perdido quando o anúncio expira ou é cancelado.
+  - `/ff limparextrato` apaga o extrato.
+  - Fabricação no extrato: cada craft (`UNIT_SPELLCAST_SUCCEEDED` com o
+    feitiço da receita lida) e cada conversão de essência (1 Greater ↔ 3
+    Lesser, pela mudança nas bolsas) vira um movimento `fez`. A visão "por
+    item" conta um estoque por item em ordem de tempo e passa o custo dos
+    materiais pro produto: Copper + Tin compradas e viradas Bronze Bar
+    ficam com saldo 0 e o lucro aparece na Bronze Bar (antes Copper/Tin
+    ficavam no vermelho com "falta vender" e a Bronze sem custo). Venda
+    maior do que o comprado/feito, com os materiais da receita comprados,
+    é tratada como fabricação estimada (`fez ~N`), o que corrige o extrato
+    de antes desta versão.
+  - Correção: venda de commodity entrava com quantidade 0 (a nota do
+    correio vem com 0 neste cliente). Agora a quantidade sai do assunto da
+    carta ou de valor ÷ preço unitário anunciado; extrato antigo com 0 é
+    tratado como "não sabe quanto".
+  - Venda com o dinheiro a caminho já conta: o "a receber" entra no saldo
+    do item e no saldo geral pela estimativa (com `~`; "vendeu 10 (no
+    correio)", "chega em N min"). Antes o produto vendido ficava no
+    vermelho com "falta vender" até o dinheiro chegar.
+  - Aba Leilões do leilão: com o leilão aberto (ao abrir, ao abrir o
+    Extrato ou depois de um aviso de venda) o addon lê seus anúncios
+    (`QueryOwnedAuctions` + `OWNED_AUCTIONS_UPDATED`). As linhas "Sold"
+    dão a quantidade e o valor exatos do que está a caminho, inclusive
+    venda feita com você offline; as ativas guardam o preço por unidade.
+  - "Por item": material que foi todo pra fabricação não aparece mais
+    sozinho com 0c — fica embaixo do produto ("usou 20 Solid Stone",
+    com o custo), e o produto mostra o lucro.
+  - Correção: toda venda de commodity gerava um "depósito perdido" falso
+    (o jogo também avisa que o anúncio vendido saiu da lista). Agora o
+    addon espera 3s e descarta se veio o aviso de venda; os falsos que já
+    estão no extrato saem quando dá pra ligar à venda (mesmo segundo do "a
+    receber", ou pela aba Leilões).
+  - Correção: a carta pegava o "a receber" mais antigo do item, mesmo de
+    outra venda (a carta da 1ª Bronze Bar "comia" o aviso da 2ª). Agora
+    precisa bater o valor e ter dado tempo de chegar (1h); a venda fica na
+    hora em que achou comprador.
+  - Correção: a fabricação estimada (`fez ~N`) pegava material que um
+    craft visto ia usar (1 Crafted Heavy Shot vendido levava um Copper Bar
+    comprado pra Bronze Bar: "comprou 10 / usou 11").
+  - Começo do extrato (`DB.ledgerFrom`): venda de anúncio de antes do
+    extrato começar, ou de antes do `/ff limparextrato`, aparece em cinza
+    e não entra no saldo (o custo dela não está no extrato).
+- **Upar profissão** (`/ff upar` ou botão **Upar** na janela): escolha a
+  profissão e o nível atual e veja quanto custa ir até 300 — rota passo a
+  passo, lista de compras, sobras pra vender e **Pesquisar materiais** pra
+  atualizar os preços. Rotas (`LEVEL_ROUTES`) pra Alchemy, Blacksmithing,
+  Cooking, Enchanting, Engineering, First Aid, Leatherworking e Tailoring,
+  baseadas nos guias de Classic; usa o que passos anteriores fizeram e faz
+  material intermediário quando sai mais barato que o leilão.
+  - Importação de receitas: passa a guardar também as que não fazem item
+    (encantamentos, em `DB.spells`), a cor de cada receita no seu nível
+    (`diff`) e o seu nível na profissão (`DB.profRead[prof].skill`).
+  - `ReadProfession` ganhou o parâmetro `focus` (false = não abre a janela
+    Receitas depois de ler).
+  - Funciona sem ter a profissão: `LEVEL_RECIPES`/`LEVEL_NAMES` trazem os
+    materiais de todas as receitas das rotas (e das que fazem material
+    delas); receita lida do jogo continua tendo prioridade.
+  - Lista de materiais em primeiro, no formato `Item - N un - custo`;
+    material de NPC (`VENDOR_ITEMS`) aparece como `vendedor` e não é
+    pesquisado no leilão; resumo do custo no chat no fim da pesquisa
+    (`section.done` no `StartScanList`).
+  - Rodapé da janela em três linhas (botões, custo, sobras): o texto do
+    custo cortava as sobras.
+  - Correção: material intermediário sem preço no leilão era feito em vez
+    de comprado, em cascata (Leatherworking pedia ~20 mil Heavy Leather pra
+    fazer Thick/Rugged Leather). Agora só faz quando o preço do leilão é
+    conhecido e fazer sai mais barato; sem preço, entra na lista pra
+    pesquisar.
+- Janela Receitas: ordem por lucro %, lucro em ouro ou nome; filtros
+  (profissão, mostrar, ordem) salvos entre sessões; Shift+clique põe o link
+  no chat.
+- Botão no minimapa (clique: janela; direito: receitas; arrastar: move;
+  `/ff minimapa` esconde/mostra).
+- Tooltip de item: título "FlipFacil" no bloco do addon e idade do preço
+  (`20s (ha 5 min)`) no lugar do genérico "(antigo)".
+- **Giro (vendas por hora)**: nova coluna `vende/h` na janela principal e
+  na janela Receitas, mais tooltips e `/ff chat`.
+  - Estimativa: a cada pesquisa o addon guarda uma foto das listagens mais
+    baratas de cada item acompanhado (`DB.depth`) e, na pesquisa seguinte
+    (entre 2 min e 12 h depois), conta como vendido o que sumiu de baixo
+    pra cima. Listagem nova e leilão caro que expirou não entram. Medições
+    acumuladas em `DB.sales`, com meia-vida de 2 dias.
+  - As pesquisas (tudo/favoritos) ganham uma busca por item pra cada
+    produto favorito, item de OUTROS e de MINHAS COMPRAS; o "tudo" faz
+    também pras essências (Lesser e Greater), Bolts e pós — sem isso a
+    coluna `vende/h` dessas seções nunca enchia. Clicar numa linha ou num
+    item na tela do leilão também mede.
+  - "Lucro/h possível" no tooltip das receitas (lucro por craft × vendas/h).
+  - Ordenar: botão direito no título FAVORITOS troca entre lucro %, giro e
+    lucro/h; na janela Receitas, `Ordem: giro`.
+  - Títulos das seções mostram os rótulos das colunas (`vende/h`, `lucro`,
+    `preco`...); janela principal mais larga (480) pra caber a coluna.
+  - `/ff limpar` também apaga as medições de giro.
+- Correção: preço de item comum (não-commodity) vindo da busca por item
+  nunca era salvo (o código lia `buyoutPrice`; o campo certo é
+  `buyoutAmount`).
+- **Suas profissões** na janela Receitas: um botão por profissão do
+  personagem que faz item (coleta, pesca e arqueologia ficam de fora).
+  Lida = mostra a contagem e filtra a lista (botão direito relê); não lida =
+  `Ler <profissão>`, que abre a janela da profissão
+  (`C_TradeSkillUI.OpenTradeSkill`), lê as receitas e já filtra nela.
+  Profissões lidas ficam em `DB.profRead`.
+- Aviso no chat ao entrar no jogo (uma vez por sessão) quando alguma
+  profissão sua ainda não foi lida — antes a culinária, por exemplo, só
+  aparecia se você abrisse a janela dela por conta própria.
+- Janela Receitas: botão **Marcar todas / Desmarcar todas** favorita ou
+  tira dos favoritos tudo que está na lista (com a busca e os filtros). A
+  contagem de receitas foi pra cima da lista, pra não ficar cortada entre
+  os botões.
+- **Pesquisar lista** (janela Receitas, com o leilão aberto): pesquisa o
+  preço de produtos e materiais de todas as receitas visíveis, sem precisar
+  favoritar — ex.: `Prof: Cooking` + Pesquisar lista mostra o lucro de cada
+  comida. Resumo das 3 melhores no chat; limite de 200 buscas.
+- Tooltip das receitas avisa quando falta preço de material (pesquisar ou,
+  se for de NPC, abrir o vendedor).
+- Correção: o arquivo passou de 200 variáveis locais (limite do Lua do
+  WoW), o que impediria o addon de carregar. As seções grandes agora ficam
+  em blocos `do ... end`.
+- Correção: abrir/fechar o leilão não atualizava a janela Receitas (o botão
+  Pesquisar lista ficava ligado com o leilão fechado).
 
 ## 1.1
 

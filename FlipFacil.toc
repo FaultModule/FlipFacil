@@ -1,8 +1,9 @@
 ## Interface: 16001
 ## Title: FlipFacil
-## Notes: Ajuda a lucrar no leilao: valor de desencanto, troca de essencias e tecidos.
+## Notes: Ajuda a lucrar no leilao: desencanto, essencias, tecidos e receitas de todas as profissoes.
 ## Author: Feito com Claude
 ## Version: 1.2
 ## SavedVariables: FlipFacilDB
 
+Catalogo.lua
 FlipFacil.lua
