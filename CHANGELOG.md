@@ -278,6 +278,21 @@ Mageweave Bag`, que segue favoritada por padrão), que ficam só de
   põe o preço sugerido (1c ou 1s abaixo do menor anúncio, nunca abaixo do
   seu mínimo). Ganchos em `UpdatePostState` das telas de venda, como o
   Zygor do Forever. `/ff venda` liga/desliga (`DB.ui.sellHelpOff`).
+  - Ajuste: a margem deixou de ser piso da sugestão. Com lucro abaixo da
+    margem, o botão segue o mercado (1c abaixo do menor anúncio) e a dica
+    mostra o lucro e a margem; só sobe pro preço da margem quando seguir o
+    mercado dá prejuízo. Antes, um item com lucro de 15% e margem de 30%
+    recebia uma sugestão acima do menor anúncio, que não vendia.
+  - **Preço do NPC**: o painel mostra quanto o vendedor paga, nunca sugere
+    um preço que renda menos que isso e avisa quando o NPC paga mais que o
+    leilão (ex.: comida) ou quando tem anúncio abaixo do preço do NPC
+    (comprar e vender pro vendedor dá lucro).
+  - Linha do preço digitado mostra quanto você recebe já sem a taxa; linha
+    do custo mostra a partir de quanto dá lucro (custo + taxa) além do
+    preço da margem; o aviso "menor anúncio abaixo do seu mínimo" virou
+    "abaixo do seu custo" (só quando vender agora dá prejuízo).
+  - Tooltip e MINHAS COMPRAS: "Venda mínima p/ lucro" (que já incluía a
+    margem) virou duas linhas, "Lucro acima de" e "Venda p/ margem X%".
 
 ## 1.1
 

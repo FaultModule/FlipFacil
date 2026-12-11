@@ -396,22 +396,31 @@ Mortar`) não entra, porque não faz item novo pra vender.
     item na tela de venda, aparece um painel embaixo da janela do leilão
     com:
     - o **menor anúncio de outro vendedor** (e o seu, se você já tem um), a
-      média de 7 dias e o giro;
+      média de 7 dias, o giro e **quanto o NPC paga** pelo item;
     - **quanto o item te custou** — do Extrato (o que você comprou ou
       fabricou e ainda não vendeu), de Minhas compras ou, se é produto de
-      receita, o custo de fazer hoje (com a conta em cadeia) — e o
-      **mínimo pra bater a sua margem**, já com a taxa;
+      receita, o custo de fazer hoje (com a conta em cadeia) —, **a partir
+      de quanto dá lucro** (custo + taxa) e o **preço da sua margem**;
     - o **resultado do preço digitado**, por unidade e no total da
-      quantidade: verde com lucro na margem, amarelo abaixo da margem,
-      vermelho **PREJUIZO**;
-    - avisos: preço acima do menor anúncio (só vende depois dos mais
-      baratos), menor anúncio abaixo do seu mínimo (talvez valha esperar),
-      preço bem abaixo da média, equipamento que rende mais desencantado;
+      quantidade: quanto você recebe já sem a taxa do leilão e o lucro —
+      verde com lucro na margem, amarelo com lucro abaixo da margem,
+      vermelho **PREJUIZO**. O depósito não entra na conta: ele volta
+      quando o item vende;
+    - avisos: o NPC paga mais que o leilão (venda pro vendedor), tem
+      anúncio abaixo do que o NPC paga (comprar e vender pro vendedor dá
+      lucro), menor anúncio abaixo do seu custo (vender agora dá prejuízo:
+      talvez valha esperar), preço acima do menor anúncio (só vende depois
+      dos mais baratos), preço bem abaixo da média, equipamento que rende
+      mais desencantado;
     - botão **Usar X**: põe o preço sugerido na tela de venda — logo abaixo
       do menor anúncio de outro vendedor (1c abaixo, ou 1s quando o leilão
       não mostra o cobre), igual ao seu anúncio se ele já é o mais barato,
-      ou a média de 7 dias se ninguém está vendendo; **nunca abaixo do seu
-      mínimo**. O anúncio você ainda confirma no botão do leilão.
+      ou a média de 7 dias se ninguém está vendendo. Se esse preço ainda dá
+      lucro, mesmo abaixo da sua margem, ele fica (a dica do botão mostra o
+      lucro e a margem): a margem é meta, não trava, porque anunciar acima
+      do menor anúncio só faz o item ficar parado. Se dá prejuízo, sobe pro
+      preço da sua margem (aí é esperar o mercado subir). E **nunca abaixo
+      do que o NPC paga**. O anúncio você ainda confirma no botão do leilão.
 
     O X do painel desliga a ajuda; `/ff venda` liga e desliga.
 
@@ -540,11 +549,15 @@ dias)`. Taxa = vendidos / horas observadas.
 - **Preço sugerido na venda**: custo = Extrato (`StockCost`: custo médio do
   que sobrou, comprado ou fabricado, depois de tirar o que já vendeu),
   senão Minhas compras, senão o custo de fazer hoje; mínimo =
-  `TargetSell(custo)`. Sugestão: o seu anúncio, se ele já é o mais barato;
-  senão um passo abaixo do menor anúncio de outro vendedor (passo = 1c com
-  a caixinha de cobre na tela, 1s sem ela); com ninguém vendendo, a média
-  de 7 dias. Se ficar abaixo do mínimo, vale o mínimo, arredondado pra cima
-  no passo.
+  `TargetSell(custo)`; lucro a partir de `custo / (1 - taxa)`. Sugestão: o
+  seu anúncio, se ele já é o mais barato; senão um passo abaixo do menor
+  anúncio de outro vendedor (passo = 1c com a caixinha de cobre na tela, 1s
+  sem ela); com ninguém vendendo, a média de 7 dias. Se esse preço ×
+  (1 − taxa) não passa do custo (prejuízo), ou não tem preço do mercado,
+  vale o mínimo da margem, arredondado pra cima no passo; com lucro abaixo
+  da margem, fica o preço do mercado. Por fim, nunca abaixo de
+  `NpcFloor`: o menor preço no passo em que preço × (1 − taxa) passa do
+  que o NPC paga (`sellPrice` do `GetItemInfo`).
 
 ## Dados salvos (SavedVariables)
 

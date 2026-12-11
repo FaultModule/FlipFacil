@@ -918,7 +918,8 @@ local function AddLines(tt, link)
   local bought = DB.purchases[id]
   if bought then
     Line("Comprado (media):", Money(bought.unit) .. "  x" .. bought.qty)
-    Line("Venda minima p/ lucro:", Money(TargetSell(bought.unit)))
+    Line("Lucro acima de:", Money(math.ceil(bought.unit / (1 - Fee()))))
+    Line("Venda p/ margem " .. FmtQty(DB.margin or 15) .. "%:", Money(TargetSell(bought.unit)))
   end
 
   local de, missing, ilvl, deStale = DisenchantValue(link)
@@ -1402,7 +1403,8 @@ function BuildModel()
       local ah, _, t = Price(id)
       tt:AddLine(name, 1, 1, 1)
       tt:AddDoubleLine("Comprado (media):", Money(p.unit) .. "  x" .. p.qty, 1, 1, 1, 1, 1, 1)
-      tt:AddDoubleLine("Venda minima p/ lucro:", Money(target), 1, 0.82, 0, 1, 1, 1)
+      tt:AddDoubleLine("Lucro acima de:", Money(math.ceil(p.unit / (1 - Fee()))), 1, 1, 1, 1, 1, 1)
+      tt:AddDoubleLine("Venda p/ margem " .. FmtQty(DB.margin or 15) .. "%:", Money(target), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("Leilao agora:", ah and (Money(ah) .. AgeText(t)) or NO_PRICE, 1, 1, 1, 1, 1, 1)
       MarketTip(tt, id)
       AddSalesLine(tt, id)
@@ -5527,10 +5529,11 @@ end -- fim do bloco do Extrato
 ---------------------------------------------------------------------------
 -- Com um item na tela de venda, um painel embaixo do leilao mostra o menor
 -- anuncio de outro vendedor (e o seu, se tiver), a media de 7 dias, quanto
--- o item te custou (extrato, Minhas compras ou o custo de fazer hoje), o
--- minimo pra bater a margem e quanto voce ganha (ou perde) no preco
--- digitado. O botao "Usar" poe o preco sugerido: um pouco abaixo do menor
--- anuncio de outro vendedor, sem passar do seu minimo.
+-- o item te custou (extrato, Minhas compras ou o custo de fazer hoje), a
+-- partir de quanto da lucro, o preco da margem, quanto o NPC paga e quanto
+-- voce ganha (ou perde) no preco digitado. O botao "Usar" poe o preco
+-- sugerido: um pouco abaixo do menor anuncio de outro vendedor, se ainda da
+-- lucro (veja Suggest), e nunca abaixo do que o NPC paga.
 -- Ganchos: UpdatePostState das telas de venda (o jogo chama a cada mudanca
 -- de item, preco ou quantidade; o Zygor do Forever usa o mesmo).
 -- /ff venda liga/desliga (DB.ui.sellHelpOff).
@@ -5637,10 +5640,29 @@ local function PriceStep(sf)
   return 100
 end
 
--- preco sugerido e o porque: igual ao seu anuncio, se ele ja e o mais
--- barato; senao um passo abaixo do menor de outro vendedor; sem ninguem
--- vendendo, a media de 7 dias. Nunca abaixo do seu minimo (custo + margem)
-local function Suggest(other, own, mk, minSell, step)
+-- quanto o vendedor (NPC) paga por 1 unidade; nil = nao compra
+local function NpcSell(id, link)
+  local ok, v = pcall(function() return select(11, GetInfo(link or id)) end)
+  v = ok and tonumber(v)
+  if v and v > 0 then return v end
+end
+
+-- o menor preco (no passo) em que o leilao, ja sem a taxa, paga mais que o NPC
+local function NpcFloor(npc, fee, step)
+  if not npc or fee >= 1 then return nil end
+  return math.floor(npc / (1 - fee) / step) * step + step
+end
+
+-- preco sugerido e o porque. O alvo e vender: igual ao seu anuncio, se ele
+-- ja e o mais barato; senao um passo abaixo do menor de outro vendedor; sem
+-- ninguem vendendo, a media de 7 dias. Com o seu custo:
+--   * da lucro, mesmo abaixo da margem: segue o mercado (o porque mostra o
+--     lucro e a margem). A margem e meta, nao trava: subir acima do menor
+--     anuncio so faz o item nao vender
+--   * da prejuizo: sobe pro seu minimo (custo + margem), que so vende se o
+--     mercado subir
+-- E nunca num preco que rende menos que vender pro NPC
+local function Suggest(other, own, mk, cost, minSell, npcFloor, step, fee)
   local s, why
   if own and (not other or own <= other) then
     s, why = own, "igual ao seu anuncio, que ja e o mais barato"
@@ -5649,8 +5671,23 @@ local function Suggest(other, own, mk, minSell, step)
   elseif mk and mk.obs >= 2 then
     s, why = math.floor(mk.med / step) * step, "a media de 7 dias (ninguem vendendo agora)"
   end
-  if minSell and (not s or s < minSell) then
-    s, why = math.ceil(minSell / step) * step, "o seu minimo (custo + margem de " .. FmtQty(DB.margin or 15) .. "%)"
+  if cost and minSell then
+    local margin = FmtQty(DB.margin or 15)
+    if not s then
+      s, why = math.ceil(minSell / step) * step, "o seu minimo (custo + margem de " .. margin .. "%): nao tem "
+        .. "preco do mercado pra comparar"
+    elseif s * (1 - fee) <= cost then
+      s, why = math.ceil(minSell / step) * step, "o seu minimo (custo + margem de " .. margin .. "%). Seguir o "
+        .. "mercado agora da prejuizo, entao esse preco so vende se o mercado subir"
+    elseif s < minSell then
+      local profit = s * (1 - fee) - cost
+      why = string.format("%s. Lucro %s por unidade (%.0f%%): abaixo da sua margem de %s%% (que pediria %s, "
+        .. "acima do mercado), mas vende", why, Money(profit), profit / cost * 100, margin, Money(minSell))
+    end
+  end
+  if npcFloor and (not s or s < npcFloor) then
+    s, why = npcFloor, "o menor preco que rende mais que vender pro NPC. O mercado esta abaixo disso: "
+      .. "vender pro vendedor rende mais"
   end
   if s and s < step then s = step end
   return s, why
@@ -5702,14 +5739,15 @@ local function Update()
   local step = PriceStep(sf)
   local other, own = Competition(sf, id, loc, commodity)
   local mk = Market(id)
+  local fee, margin = Fee(), DB.margin or 15
   local cost, how, haveQ = CostOf(id)
   local minSell = cost and TargetSell(cost)
-  local suggest, why = Suggest(other, own, mk, minSell, step)
+  local npc = NpcSell(id, link)
+  local suggest, why = Suggest(other, own, mk, cost, minSell, NpcFloor(npc, fee, step), step, fee)
   local pi = sf.PriceInput
   local price = pi and pi.GetAmount and pi:GetAmount()
   local qi = sf.QuantityInput
   local qty = (commodity and qi and qi.GetQuantity and qi:GetQuantity()) or 1
-  local fee, margin = Fee(), DB.margin or 15
 
   icon:SetTexture((GetIcon and GetIcon(id)) or "Interface\\Icons\\INV_Misc_QuestionMark")
   title:SetText("|cff33ff99FlipFacil|r  -  anunciando " .. name)
@@ -5720,52 +5758,65 @@ local function Update()
   if mk and mk.obs >= 2 then parts[#parts + 1] = "media 7 dias: " .. Money(mk.med) end
   local rate, hours = SalesRate(id)
   if rate then parts[#parts + 1] = "vende " .. SalesText(rate, hours) end
+  if npc then parts[#parts + 1] = "NPC paga: " .. Money(npc) end
   SetLine(1, table.concat(parts, GRAY .. "   |   " .. END))
 
-  -- 2: quanto te custou e o minimo pra margem
+  -- 2: quanto te custou, a partir de quanto da lucro e o minimo pra margem
   if cost then
     local src = (how == "extrato" and ("extrato" .. (haveQ and (", " .. haveQ .. " un") or "")))
       or (how == "compras" and "Minhas compras") or "custo de fazer hoje"
-    SetLine(2, "Seu custo: " .. Money(cost) .. GRAY .. " (" .. src .. ")" .. END .. "   ->   minimo p/ margem "
-      .. FmtQty(margin) .. "%: " .. Money(minSell))
+    SetLine(2, "Seu custo: " .. Money(cost) .. GRAY .. " (" .. src .. ")" .. END
+      .. "   ->   lucro acima de " .. Money(math.ceil(cost / (1 - fee)))
+      .. GRAY .. "   |   " .. END .. "margem " .. FmtQty(margin) .. "%: " .. Money(minSell))
   else
     SetLine(2, GRAY .. "Seu custo: nao sei (nao esta no extrato nem em Minhas compras)" .. END)
   end
 
-  -- 3: o preco digitado (por unidade)
+  -- 3: o preco digitado (por unidade): quanto chega sem a taxa e o lucro.
+  -- O deposito nao entra: ele volta quando vende
   local de = link and DisenchantValue(link)
-  if price and price > 0 then
-    local net = price * (1 - fee)
-    local tail = (qty > 1) and ("  (x" .. qty .. ")") or ""
+  local net = price and price > 0 and price * (1 - fee)
+  if net then
+    local got = "Preco " .. Money(price) .. ": voce recebe " .. Money(net) .. " (taxa " .. FmtQty(DB.fee or 0) .. "%)"
     if cost then
       local profit = net - cost
       local pct = profit / cost * 100
       local total = (qty > 1) and ("  (x" .. qty .. ": " .. Money(profit * qty) .. ")") or ""
       if profit < 0 then
-        SetLine(3, "|cffff4040Preco " .. Money(price) .. ": PREJUIZO de " .. Money(-profit) .. " por unidade"
+        SetLine(3, "|cffff4040" .. got .. ": PREJUIZO de " .. Money(-profit) .. " por unidade"
           .. ((qty > 1) and ("  (x" .. qty .. ": -" .. Money(-profit * qty) .. ")") or "") .. "|r")
       elseif pct < margin then
-        SetLine(3, string.format("|cffffff00Preco %s: lucro %s por unidade (%.0f%%), abaixo da margem%s|r",
-          Money(price), Money(profit), pct, total))
+        SetLine(3, string.format("|cffffff00%s: lucro %s por unidade (%.0f%%), abaixo da sua margem de %s%%%s|r",
+          got, Money(profit), pct, FmtQty(margin), total))
       else
-        SetLine(3, string.format("|cff00ff00Preco %s: lucro %s por unidade (%.0f%%)%s|r",
-          Money(price), Money(profit), pct, total))
+        SetLine(3, string.format("|cff00ff00%s: lucro %s por unidade (%.0f%%)%s|r", got, Money(profit), pct, total))
       end
     else
-      SetLine(3, "Preco " .. Money(price) .. ": voce recebe " .. Money(net) .. " por unidade (taxa "
-        .. FmtQty(DB.fee or 0) .. "%)" .. tail)
+      SetLine(3, got .. " por unidade" .. ((qty > 1) and ("  (x" .. qty .. ": " .. Money(net * qty) .. ")") or ""))
     end
   else
     SetLine(3, GRAY .. "Digite o preco (ou use o sugerido) pra ver o lucro" .. END)
   end
 
-  -- 4: avisos
+  -- 4: avisos (o mais importante primeiro: a linha corta no fim)
   local hints = {}
-  if price and price > 0 and other and price > other then
-    hints[#hints + 1] = "acima do menor anuncio (" .. Money(other) .. "): so vende depois dos mais baratos"
+  if npc then
+    if net and net <= npc then
+      hints[#hints + 1] = "|cffff4040o NPC paga mais: " .. Money(npc) .. " cada (aqui voce recebe " .. Money(net)
+        .. "): venda pro vendedor|r"
+    elseif not net and other and other * (1 - fee) <= npc then
+      hints[#hints + 1] = "|cffff4040o leilao esta abaixo do NPC (" .. Money(npc) .. " cada): venda pro vendedor|r"
+    end
+    if other and other < npc then
+      hints[#hints + 1] = "|cff00ff00tem anuncio abaixo do que o NPC paga: comprar e vender pro vendedor da lucro|r"
+    end
   end
-  if minSell and other and other < minSell then
-    hints[#hints + 1] = "|cffffaa00o menor anuncio esta abaixo do seu minimo: talvez valha esperar|r"
+  if cost and other and other * (1 - fee) <= cost then
+    hints[#hints + 1] = "|cffffaa00o menor anuncio esta abaixo do seu custo: vender agora da prejuizo, "
+      .. "talvez valha esperar|r"
+  end
+  if net and other and price > other then
+    hints[#hints + 1] = "acima do menor anuncio (" .. Money(other) .. "): so vende depois dos mais baratos"
   end
   if mk and mk.obs >= 2 and price and price > 0 and price < mk.med * 0.8 then
     hints[#hints + 1] = string.format("|cffffaa00%.0f%% abaixo da media de 7 dias|r", (1 - price / mk.med) * 100)
