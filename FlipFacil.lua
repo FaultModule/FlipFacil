@@ -224,22 +224,6 @@ local function ItemName(id)
   return n
 end
 
-local HIST_CAP = 5000
-
-local function SavePrice(id, price)
-  if not DB or not id or not price or price <= 0 then return end
-  local now = time()
-  local e = DB.prices[id]
-  -- na mesma busca (ultimos 5s) guarda o menor preco
-  if e and (now - e.t) <= 5 and e.p <= price then return end
-  DB.prices[id] = { p = price, t = now }
-  local n = ItemName(id)
-  if n then DB.byName[n] = { p = price, t = now } end
-
-  DB.history[#DB.history + 1] = { id = id, n = n, p = price, t = now }
-  if #DB.history > HIST_CAP then table.remove(DB.history, 1) end
-end
-
 -- retorna preco, antigo(bool), quando foi visto (timestamp)
 local function Price(id)
   if not DB or not id then return end
@@ -256,6 +240,122 @@ local function Price(id)
     local ok, p = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, ADDON_NAME, id)
     if ok and p and p > 0 then return p, true end
   end
+end
+
+-- Media de mercado: o preco de agora e so o menor anuncio da ultima busca
+-- (um anuncio barato sozinho muda tudo). Por isso o addon tambem guarda um
+-- resumo por dia de cada item: soma e quantidade das observacoes dos
+-- ultimos 7 dias. Uma observacao = o menor preco de uma busca; buscas do
+-- mesmo item a menos de 30 min uma da outra contam como uma so (vale a mais
+-- recente), pra uma tarde de muitas pesquisas nao pesar mais que um dia.
+--   DB.market[itemID] = { t = quando comecou a observacao atual, v = valor
+--     dela, d = dia dela, days = { [dia] = { s = soma, n = observacoes } } }
+-- (dia = dias desde 1970, em UTC)
+local SavePrice, Market
+do
+local HIST_CAP = 5000
+local MARKET_DAYS = 7
+local MARKET_GAP = 30 * 60
+local pruned = false
+
+local function Day(t) return math.floor(t / 86400) end
+
+-- uma vez por sessao: tira dia velho e item sem preco nos ultimos 7 dias
+local function PruneMarket(today)
+  pruned = true
+  for id, M in pairs(DB.market) do
+    local keep = false
+    for d in pairs(M.days or {}) do
+      if today - d < MARKET_DAYS then keep = true else M.days[d] = nil end
+    end
+    if not keep then DB.market[id] = nil end
+  end
+end
+
+local function Observe(id, price, now)
+  local today = Day(now)
+  if not pruned then PruneMarket(today) end
+  local M = DB.market[id]
+  if not M then
+    M = { days = {} }
+    DB.market[id] = M
+  end
+  local b = M.days[today]
+  if b and M.d == today and M.t and now - M.t < MARKET_GAP then
+    b.s = b.s - (M.v or price) + price -- mesma observacao: fica o preco novo
+  else
+    if not b then
+      b = { s = 0, n = 0 }
+      M.days[today] = b
+      for d in pairs(M.days) do
+        if today - d >= MARKET_DAYS then M.days[d] = nil end
+      end
+    end
+    b.s, b.n = b.s + price, b.n + 1
+    M.t, M.d = now, today
+  end
+  M.v = price
+end
+
+function SavePrice(id, price)
+  if not DB or not id or not price or price <= 0 then return end
+  local now = time()
+  local e = DB.prices[id]
+  -- na mesma busca (ultimos 5s) guarda o menor preco
+  if e and (now - e.t) <= 5 and e.p <= price then return end
+  DB.prices[id] = { p = price, t = now }
+  local n = ItemName(id)
+  if n then DB.byName[n] = { p = price, t = now } end
+
+  DB.history[#DB.history + 1] = { id = id, n = n, p = price, t = now }
+  if #DB.history > HIST_CAP then table.remove(DB.history, 1) end
+  if DB.market then Observe(id, price, now) end
+end
+
+-- media de mercado de um item (nil se nunca viu preco nos ultimos 7 dias):
+--   med   = mediana das medias de cada dia (um dia estranho, de alguem
+--           despejando barato, nao puxa a media)
+--   days  = dias com preco; obs = observacoes
+--   cur   = menor preco agora; stale = com mais de 1 hora
+--   diff  = cur / med - 1 (-0.2 = 20% abaixo da media)
+--   flip  = { profit, pct, upTo } quando comprar agora e revender pela media
+--           da a margem (precisa de preco de 2 dias ou mais e preco fresco)
+--   text  = "agora 20% abaixo  25s (3 dias)", pro lado direito dos tooltips
+function Market(id)
+  local M = DB and DB.market and id and DB.market[id]
+  if not M or not M.days then return nil end
+  local today = Day(time())
+  local vals, obs = {}, 0
+  for d, b in pairs(M.days) do
+    if today - d < MARKET_DAYS and (b.n or 0) > 0 then
+      vals[#vals + 1] = b.s / b.n
+      obs = obs + b.n
+    end
+  end
+  local k = #vals
+  if k == 0 then return nil end
+  table.sort(vals)
+  local med = (k % 2 == 1) and vals[(k + 1) / 2] or (vals[k / 2] + vals[k / 2 + 1]) / 2
+  local mk = { med = med, days = k, obs = obs }
+  local cur, stale = Price(id)
+  local cmp = ""
+  if cur and cur > 0 then
+    mk.cur, mk.stale, mk.diff = cur, stale, cur / med - 1
+    local net = med * (1 - Fee())
+    local profit = net - cur
+    local pct = profit / cur * 100
+    local margin = DB.margin or 15
+    if k >= 2 and not stale and pct >= margin then
+      mk.flip = { profit = profit, pct = pct, upTo = net / (1 + margin / 100) }
+    end
+    if math.abs(mk.diff) >= 0.005 then
+      cmp = string.format(mk.diff < 0 and "|cff00ff00agora %.0f%% abaixo|r  " or "|cffffaa00agora %.0f%% acima|r  ",
+        math.abs(mk.diff) * 100)
+    end
+  end
+  mk.text = cmp .. Money(med) .. " |cff888888(" .. k .. (k == 1 and " dia" or " dias") .. ")|r"
+  return mk
+end
 end
 
 -- preco so pelo nome (reserva pra itens de receita cujo ID nao bateu)
@@ -410,15 +510,122 @@ local function NpcPrice(id)
   if p then return p, true end
 end
 
--- custo de 1 unidade de material: o mais barato entre leilao e vendedor
--- (NPC). Retorna preco, antigo, veio_do_npc, quando (preco do leilao),
--- npc_aproximado (preco do catalogo, nao de um vendedor que voce abriu)
-local function MatCost(m)
+-- Custo de 1 unidade de material: MatCost(m) = o mais barato entre leilao e
+-- vendedor (NPC). Retorna preco, antigo, veio_do_npc, quando (preco do
+-- leilao), npc_aproximado (preco do catalogo, nao de um vendedor que voce
+-- abriu).
+-- MatCost(m, top) = conta em cadeia, pra receita "top": se o material e
+-- produto de outra receita que quem faz "top" pode fazer, e fazer sai mais
+-- barato que comprar (ou nao tem preco pra comprar), vale o custo de fazer
+-- (ex.: Bronze Bar pelo preco de fundir Copper Bar + Tin Bar, que por sua
+-- vez podem sair do minerio). Ate 3 niveis. Retorna tambem, quando faz:
+-- 6) a receita usada e 7) o preco de comprar (nil = sem preco).
+-- A janela Upar usa so o MatCost(m): ela decide fazer x comprar sozinha,
+-- com as quantidades.
+-- ChainNames(r, names): poe em names os materiais dos materiais (o que a
+-- conta em cadeia precisa pesquisar), sem material de NPC.
+local MatCost, ChainNames
+do
+local CHAIN_DEPTH = 3
+local NONE = {}
+local makers, makersAt -- itemID -> receitas que fazem o item (refeito a cada 3s)
+-- resultado por profissao e material, no mesmo frame e sem preco novo no meio
+-- (memoH = ultima linha do historico: o SavePrice sempre poe uma nova)
+local memo, memoAt, memoH = {}, nil, nil
+
+local function Makers(id)
+  local now = GetTime and GetTime() or 0
+  if not makers or now - makersAt > 3 or now < makersAt then
+    makers, makersAt = {}, now
+    for _, r in ipairs(AllRecipes()) do
+      if r.out and r.mats and #r.mats > 0 then
+        local l = makers[r.out]
+        if not l then l = {} makers[r.out] = l end
+        l[#l + 1] = r
+      end
+    end
+  end
+  return makers[id] or NONE
+end
+
+-- quem faz uma receita da profissao "prof" pode fazer a receita r? Da mesma
+-- profissao, criada a mao, ou de uma profissao que algum personagem seu tem
+-- (o addon ja leu ela)
+local function CanMake(r, prof)
+  return r.src == "manual" or (prof ~= nil and r.prof == prof) or DB.profRead[r.prof] ~= nil
+end
+
+local function BuyCost(m)
   local ah, stale, t = Price(m.id)
   if not ah and m.n then ah, stale, t = PriceByName(m.n) end
   local npc, est = NpcPrice(m.id)
   if npc and (not ah or npc <= ah) then return npc, false, true, nil, est end
   return ah, stale, false, t
+end
+
+-- visiting = itens sendo calculados agora (receita que volta pra um deles
+-- fica de fora: ex. transmutacao de ida e volta)
+local function ChainCost(m, prof, depth, visiting)
+  local p, stale, npc, t, est = BuyCost(m)
+  if depth >= CHAIN_DEPTH or visiting[m.id] then return p, stale, npc, t, est end
+  local best, bestR, bestStale, bestEst
+  visiting[m.id] = true
+  for _, r in ipairs(Makers(m.id)) do
+    if CanMake(r, prof) then
+      local c, anyStale, anyEst = 0, false, false
+      for _, mm in ipairs(r.mats) do
+        local u, s, _, _, e = ChainCost(mm, prof, depth + 1, visiting)
+        if not u then c = nil break end
+        c = c + u * mm.q
+        if s then anyStale = true end
+        if e then anyEst = true end
+      end
+      if c then
+        c = c / ((r.made and r.made > 0) and r.made or 1)
+        if not best or c < best then best, bestR, bestStale, bestEst = c, r, anyStale, anyEst end
+      end
+    end
+  end
+  visiting[m.id] = nil
+  if best and (not p or best < p) then return best, bestStale, false, nil, bestEst, bestR, p end
+  return p, stale, npc, t, est
+end
+
+function MatCost(m, top)
+  if not top then return BuyCost(m) end
+  local now = GetTime and GetTime() or 0
+  local h = DB.history[#DB.history]
+  if now ~= memoAt or h ~= memoH then memo, memoAt, memoH = {}, now, h end
+  local prof = top.prof or "?"
+  local pm = memo[prof]
+  if not pm then pm = {} memo[prof] = pm end
+  local hit = pm[m.id]
+  if not hit then
+    hit = { ChainCost(m, top.prof, 0, {}) }
+    pm[m.id] = hit
+  end
+  return hit[1], hit[2], hit[3], hit[4], hit[5], hit[6], hit[7]
+end
+
+local function AddChain(r, prof, names, depth, seen)
+  for _, m in ipairs(r.mats) do
+    for _, sub in ipairs(Makers(m.id)) do
+      if not seen[sub] and CanMake(sub, prof) then
+        seen[sub] = true
+        for _, mm in ipairs(sub.mats) do
+          local n = ItemName(mm.id) or mm.n
+          if n and not NpcPrice(mm.id) then names[#names + 1] = n end
+        end
+        if depth + 1 < CHAIN_DEPTH then AddChain(sub, prof, names, depth + 1, seen) end
+      end
+    end
+  end
+end
+
+function ChainNames(r, names)
+  if r.mats then AddChain(r, r.prof, names, 0, {}) end
+  return names
+end
 end
 
 -- preco de venda do produto no leilao: preco, antigo, quando
@@ -428,13 +635,14 @@ local function OutPrice(r)
   return p, stale, t
 end
 
--- lucro de comprar os materiais, fazer e vender o produto no leilao.
+-- lucro de comprar os materiais (ou fazer, quando sai mais barato: veja
+-- MatCost), fazer e vender o produto no leilao.
 -- Retorna pct, nil, lucro, custo, venda unitaria, antigo
 -- ou nil + lista do que falta preco
 local function RecipeProfit(r)
   local cost, missing, anyStale = 0, {}, false
   for _, m in ipairs(r.mats) do
-    local p, stale = MatCost(m)
+    local p, stale = MatCost(m, r)
     if p then
       cost = cost + p * m.q
       if stale then anyStale = true end
@@ -694,6 +902,16 @@ local function AddLines(tt, link)
     local age = ahT and (" |cff888888(" .. Ago(ahT) .. ")|r") or (ahStale and " |cff888888(antigo)|r" or "")
     Line("Leilao (menor):", Money(ah) .. age)
   end
+  -- media dos ultimos 7 dias (com 2 observacoes ou mais: com 1 e so o preco de agora)
+  local mk = Market(id)
+  if mk and mk.obs >= 2 then
+    Line("Media 7 dias:", mk.text)
+    if mk.flip then
+      Line(string.format("ABAIXO DA MEDIA! Revendendo pela media: lucro ~%s (%.0f%%)",
+        Money(mk.flip.profit), mk.flip.pct), nil)
+      Line("Compre pra revender ate:", Money(mk.flip.upTo))
+    end
+  end
   local rate, hours = SalesRate(id)
   if rate then Line("Vende no leilao (estim.):", SalesText(rate, hours)) end
 
@@ -838,6 +1056,13 @@ local function ByKeyThenPct(key)
   end
 end
 
+-- linha "Media 7 dias" nos tooltips das linhas (com 2 observacoes ou mais)
+local function MarketTip(tt, id)
+  local mk = Market(id)
+  if mk and mk.obs >= 2 then tt:AddDoubleLine("Media 7 dias:", mk.text, 1, 1, 1, 1, 1, 1) end
+  return mk
+end
+
 -- detalhe de uma receita no tooltip (janela principal e de receitas)
 function RecipeTipBody(tt, r)
   tt:AddLine(NameOf(r.out, r.n) .. (r.made ~= 1 and (" x" .. FmtQty(r.made)) or ""), 1, 1, 1)
@@ -850,13 +1075,27 @@ function RecipeTipBody(tt, r)
     tt:AddLine("Base do Classic: o Forever mudou algumas receitas. Abra a profissao (ou o link dela no "
       .. "chat) pra ler a versao do jogo.", 0.6, 0.6, 0.6, true)
   end
-  local missingMat, anyEst = false, false
+  local missingMat, anyEst, anyMade = false, false, false
   for _, m in ipairs(r.mats) do
-    local p, _, npc, t, est = MatCost(m)
+    local p, _, npc, t, est, sub, buy = MatCost(m, r)
     if not p then missingMat = true end
     if est then anyEst = true end
-    local right = p and (Money(p * m.q) .. (npc and (est and " (NPC ~)" or " (NPC)") or AgeText(t))) or NO_PRICE
+    local right = p and (Money(p * m.q) .. ((sub and (GRAY .. " (fazer)" .. END))
+      or (npc and (est and " (NPC ~)" or " (NPC)")) or AgeText(t))) or NO_PRICE
     tt:AddDoubleLine(FmtQty(m.q) .. "x " .. NameOf(m.id, m.n), right, 1, 1, 1, 1, 1, 1)
+    if sub then
+      -- material que sai mais barato fazendo: com o que, e quanto custaria pronto
+      anyMade = true
+      local crafts = m.q / ((sub.made and sub.made > 0) and sub.made or 1)
+      local parts = {}
+      for _, mm in ipairs(sub.mats) do parts[#parts + 1] = FmtQty(mm.q * crafts) .. " " .. NameOf(mm.id, mm.n) end
+      tt:AddDoubleLine("    fazer: " .. table.concat(parts, " + ") .. " (" .. (sub.prof or "?") .. ")",
+        "pronto: " .. (buy and Money(buy * m.q) or "sem preco"), 0.6, 0.6, 0.6, 0.6, 0.6, 0.6)
+    end
+  end
+  if anyMade then
+    tt:AddLine("fazer = o material sai mais barato fazendo do que comprando pronto (receita da mesma "
+      .. "profissao ou de uma profissao sua).", 0.6, 0.6, 0.6, true)
   end
   if missingMat then
     -- comum em culinaria: tempero e afins vendidos por NPC
@@ -871,6 +1110,7 @@ function RecipeTipBody(tt, r)
   tt:AddDoubleLine("Venda no leilao:", sell
     and ((r.made ~= 1 and (FmtQty(r.made) .. "x ") or "") .. Money(sell) .. AgeText(st)) or NO_PRICE,
     1, 0.82, 0, 1, 1, 1)
+  MarketTip(tt, r.out)
   local pct, _, profit = RecipeProfit(r)
   if pct then
     tt:AddDoubleLine("Lucro (taxa " .. (DB.fee or 0) .. "%):", ProfitText(profit, pct), 1, 0.82, 0, 1, 1, 1)
@@ -887,8 +1127,9 @@ function RecipeTipBody(tt, r)
   end
 end
 
--- buscas do clique numa receita: o produto e os materiais; o material
--- principal (o que voce compra) vai por ultimo e exato, pra ficar na tela
+-- buscas do clique numa receita: o produto, os materiais e os materiais
+-- dos materiais que da pra fazer (conta em cadeia); o material principal
+-- (o que voce compra) vai por ultimo e exato, pra ficar na tela
 local function RecipeQueries(r)
   FillNames(r)
   local names, primary = {}, nil
@@ -899,6 +1140,7 @@ local function RecipeQueries(r)
       if primary == nil then primary = n else names[#names + 1] = n end
     end
   end
+  ChainNames(r, names)
   if not primary then primary = table.remove(names, 1) end -- tudo de NPC: mostra o produto
   local list, seen = {}, {}
   for _, n in ipairs(names) do
@@ -927,8 +1169,8 @@ local function FavRow(r)
     name, Color(pct), Money(profit), pct, END, StaleTag(stale), tag)
   local mats = {}
   for _, m in ipairs(r.mats) do
-    local _, _, npc = MatCost(m)
-    mats[#mats + 1] = FmtQty(m.q) .. "x " .. NameOf(m.id, m.n) .. (npc and " (NPC)" or "")
+    local _, _, npc, _, _, sub = MatCost(m, r)
+    mats[#mats + 1] = FmtQty(m.q) .. "x " .. NameOf(m.id, m.n) .. (sub and " (fazer)" or npc and " (NPC)" or "")
   end
   local l2 = "      " .. table.concat(mats, " + ") .. " = " .. Money(cost)
     .. "  |  venda " .. (r.made ~= 1 and (FmtQty(r.made) .. "x ") or "") .. Money(sell)
@@ -952,7 +1194,65 @@ local function PriceRow(id, name)
   row.tip = function(tt)
     tt:AddLine(name, 1, 1, 1)
     tt:AddDoubleLine("Leilao (menor):", p and (Money(p) .. AgeText(t)) or NO_PRICE, 1, 1, 1, 1, 1, 1)
+    MarketTip(tt, id)
     AddSalesLine(tt, id)
+  end
+  return row
+end
+
+-- itens que o addon acompanha, fora material de NPC: pos, essencias,
+-- farpas, tecidos e Bolts, os dos favoritos (produto e materiais), OUTROS e
+-- MINHAS COMPRAS
+local function WatchedItems()
+  local set = {}
+  for id in pairs(NAMES) do set[id] = true end
+  for id in pairs(DB.watch) do set[id] = true end
+  for id in pairs(DB.purchases) do set[id] = true end
+  for key in pairs(DB.favs) do
+    local r = GetRecipe(key)
+    if r then
+      set[r.out] = true
+      for _, m in ipairs(r.mats) do set[m.id] = true end
+    end
+  end
+  for id in pairs(set) do
+    if NpcPrice(id) then set[id] = nil end
+  end
+  return set
+end
+
+-- linha da secao ABAIXO DA MEDIA: comprar agora e revender pela media
+local function FlipRow(id, mk)
+  local f = mk.flip
+  local name = NameOf(id, NAMES[id])
+  local rate, hours = SalesRate(id)
+  local row = { name = name, icon = id, link = id, pct = f.pct, sub = "media " .. Money(mk.med),
+    value = ProfitText(f.profit, f.pct), giroItem = id, rate = rate, giro = SalesText(rate, hours),
+    queries = { Exact(name) } }
+  row.line1 = string.format("  %s: agora %s, media 7 dias %s  ->  %sLucro %s (%.0f%%)%s", name,
+    Money(mk.cur), Money(mk.med), Color(f.pct), Money(f.profit), f.pct, END)
+  row.line2 = GRAY .. "      compre ate " .. Money(f.upTo) .. "  |  preco de " .. mk.days .. " dias"
+    .. (rate and ("  |  vende " .. SalesText(rate, hours)) or "") .. END
+  row.tip = function(tt)
+    tt:AddLine(name, 1, 1, 1)
+    tt:AddLine("Abaixo da media: comprar agora e revender pela media dos ultimos 7 dias.", 0.6, 0.6, 0.6, true)
+    tt:AddDoubleLine("Leilao agora (menor):", Money(mk.cur), 1, 1, 1, 1, 1, 1)
+    tt:AddDoubleLine("Media 7 dias:", mk.text, 1, 1, 1, 1, 1, 1)
+    tt:AddDoubleLine("Revendendo pela media (taxa " .. (DB.fee or 0) .. "%):", ProfitText(f.profit, f.pct)
+      .. " cada", 1, 0.82, 0, 1, 1, 1)
+    tt:AddDoubleLine("Compre ate (margem " .. (DB.margin or 15) .. "%):", Money(f.upTo), 1, 0.82, 0, 1, 1, 1)
+    -- quanto tem a venda ate esse preco, pela foto da ultima busca por item
+    local d = DB.depth[id]
+    if d and time() - d.t <= STALE then
+      local q = 0
+      for _, l in ipairs(d.lv) do
+        if l[1] <= f.upTo then q = q + l[2] end
+      end
+      if q > 0 then tt:AddDoubleLine("A venda ate esse preco:", q .. " un" .. AgeText(d.t), 1, 1, 1, 1, 1, 1) end
+    end
+    AddSalesLine(tt, id)
+    tt:AddLine("Media de " .. mk.obs .. " observacoes em " .. mk.days .. " dias. Item que vende pouco "
+      .. "(vende/h baixo) demora pra revender.", 0.6, 0.6, 0.6, true)
   end
   return row
 end
@@ -982,6 +1282,28 @@ function BuildModel()
         tt:AddLine("Favoritos", 1, 1, 1)
         tt:AddLine("Escolha receitas de qualquer profissao (ex: minerio -> barra) pra ver aqui "
           .. "o lucro de comprar o material, fazer e revender.", 0.8, 0.8, 0.8, true)
+      end } }
+
+  -- abaixo da media: item acompanhado que esta barato agora (flip)
+  local mRows = {}
+  for id in pairs(WatchedItems()) do
+    local mk = Market(id)
+    if mk and mk.flip then mRows[#mRows + 1] = FlipRow(id, mk) end
+  end
+  table.sort(mRows, BySortPct)
+  S[#S + 1] = { key = "flip", title = "ABAIXO DA MEDIA",
+    note = "comprar agora e revender pela media de 7 dias, melhores primeiro", valueLabel = "lucro",
+    rows = mRows, empty = {
+      line1 = "  " .. GRAY .. "nenhum item acompanhado esta abaixo da media agora" .. END,
+      name = GRAY .. "nada abaixo da media agora" .. END, value = "",
+      tip = function(tt)
+        tt:AddLine("Abaixo da media", 1, 1, 1)
+        tt:AddLine("Aqui aparece o item acompanhado (favoritos, pos, essencias, tecidos, OUTROS, MINHAS "
+          .. "COMPRAS) cujo menor preco de agora (da ultima hora) esta abaixo da media dos ultimos 7 dias "
+          .. "o bastante pra comprar e revender pela media com a sua margem (" .. (DB.margin or 15)
+          .. "%), ja tirando a taxa.", 0.8, 0.8, 0.8, true)
+        tt:AddLine("A media precisa de preco de pelo menos 2 dias: pesquise em dias diferentes.",
+          0.8, 0.8, 0.8, true)
       end } }
 
   -- essencias: Greater <-> 3 Lesser
@@ -1082,6 +1404,7 @@ function BuildModel()
       tt:AddDoubleLine("Comprado (media):", Money(p.unit) .. "  x" .. p.qty, 1, 1, 1, 1, 1, 1)
       tt:AddDoubleLine("Venda minima p/ lucro:", Money(target), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("Leilao agora:", ah and (Money(ah) .. AgeText(t)) or NO_PRICE, 1, 1, 1, 1, 1, 1)
+      MarketTip(tt, id)
       AddSalesLine(tt, id)
       tt:AddLine("margem " .. (DB.margin or 15) .. "%, taxa " .. (DB.fee or 0)
         .. "%  |  /ff vendi [item] apaga o registro", 0.6, 0.6, 0.6)
@@ -1521,6 +1844,8 @@ local function CreateWindow()
     GameTooltip:AddLine("Extrato: quanto gastou, quanto voltou e o saldo", 1, 1, 1)
     GameTooltip:AddLine("Passe o mouse numa linha pra ver a conta", 1, 1, 1)
     GameTooltip:AddLine("vende/h: estimativa de vendas por hora (melhora a cada pesquisa)", 1, 1, 1)
+    GameTooltip:AddLine("ABAIXO DA MEDIA: barato agora, da pra revender pela media de 7 dias", 1, 1, 1)
+    GameTooltip:AddLine("Na aba Vender do leilao: custo, minimo e preco sugerido (/ff venda desliga)", 1, 1, 1)
     GameTooltip:AddLine("Botao direito no titulo FAVORITOS: ordena por % / giro / lucro/h", 1, 1, 1)
     GameTooltip:AddLine("Clique na linha: atualiza e mostra no leilao", 1, 1, 1)
     GameTooltip:AddLine("Shift+clique: link no chat", 1, 1, 1)
@@ -1779,6 +2104,7 @@ local function ScanPickerList()
       -- material de NPC nao precisa de busca
       if not NpcPrice(m.id) then names[#names + 1] = ItemName(m.id) or m.n end
     end
+    if not r.gather then ChainNames(r, names) end -- materiais dos materiais (conta em cadeia)
   end
   local queries = CoverNames(names)
   if #queries == 0 then return end
@@ -1874,6 +2200,8 @@ local function GatherTipBody(r)
   GameTooltip:AddLine((r.prof or "?") .. " - item de coleta (nao tem receita): so o preco", 0.6, 0.6, 0.6)
   GameTooltip:AddDoubleLine("Leilao (menor):", p and (Money(p) .. (t and (GRAY .. " (" .. Ago(t) .. ")" .. END) or ""))
     or (GRAY .. "sem preco" .. END), 1, 1, 1, 1, 1, 1)
+  local mk = Market(r.out)
+  if mk and mk.obs >= 2 then GameTooltip:AddDoubleLine("Media 7 dias:", mk.text, 1, 1, 1, 1, 1, 1) end
   if p then
     GameTooltip:AddDoubleLine("Voce recebe (taxa " .. (DB.fee or 0) .. "%):", Money(p * (1 - Fee())),
       1, 0.82, 0, 1, 1, 1)
@@ -3500,7 +3828,16 @@ local SECTION_SCAN = {
           -- material comprado no vendedor (NPC) nao precisa de busca
           if not NpcPrice(m.id) then c.names[#c.names + 1] = m.n end
         end
+        ChainNames(r, c.names) -- materiais dos materiais (conta em cadeia)
         c.ids[#c.ids + 1] = r.out
+      end
+    end
+  end,
+  -- ABAIXO DA MEDIA: confere se os itens da secao continuam baratos
+  flip = function(c)
+    for _, s in ipairs(BuildModel()) do
+      if s.key == "flip" then
+        for _, row in ipairs(s.rows) do c.ids[#c.ids + 1] = row.giroItem end
       end
     end
   end,
@@ -3903,6 +4240,7 @@ end
 -- /ff limparextrato): o custo dela nao esta no extrato, entao nao conta.
 -- DB.auctions[auctionID] = seus anuncios, pra saber o que vendeu (o aviso
 -- do jogo so traz o numero do anuncio): { id, n, q, unit ou buyout, dep, t }
+local StockCost -- custo do que falta vender de um item, pelo extrato (ajuda na hora de anunciar)
 do
 local LEDGER_CAP = 3000
 local DAY = 86400
@@ -4705,6 +5043,17 @@ local function Totals(from)
   return T
 end
 
+-- custo por unidade do que sobrou de um item no extrato (comprado, ou
+-- fabricado com o custo dos materiais, e ainda nao vendido): custo, quantas
+-- unidades. nil sem estoque com custo (fabricado so com material de farm
+-- entra com custo zero: nao serve de referencia)
+StockCost = function(id)
+  local n = id and (ItemName(id) or NAMES[id])
+  local it = n and Totals(nil).items[n]
+  if not it or it.poolQ < 1 or it.poolC <= 0 then return nil end
+  return it.poolC / it.poolQ, math.floor(it.poolQ + 1e-6)
+end
+
 local function DayLabel(t)
   local d = date("%Y%m%d", t)
   if d == date("%Y%m%d") then return "HOJE" end
@@ -5174,6 +5523,396 @@ end
 end -- fim do bloco do Extrato
 
 ---------------------------------------------------------------------------
+-- Ajuda na hora de anunciar (aba Vender do leilao)
+---------------------------------------------------------------------------
+-- Com um item na tela de venda, um painel embaixo do leilao mostra o menor
+-- anuncio de outro vendedor (e o seu, se tiver), a media de 7 dias, quanto
+-- o item te custou (extrato, Minhas compras ou o custo de fazer hoje), o
+-- minimo pra bater a margem e quanto voce ganha (ou perde) no preco
+-- digitado. O botao "Usar" poe o preco sugerido: um pouco abaixo do menor
+-- anuncio de outro vendedor, sem passar do seu minimo.
+-- Ganchos: UpdatePostState das telas de venda (o jogo chama a cada mudanca
+-- de item, preco ou quantidade; o Zygor do Forever usa o mesmo).
+-- /ff venda liga/desliga (DB.ui.sellHelpOff).
+local RefreshSellHelper -- usada pelo /ff venda
+do
+local panel, icon, title, useBtn
+local lines = {}
+local hooked, pending, errShown = false, false, false
+local costCache = {} -- itemID -> { custo, de onde, unidades, quando }: nao muda enquanto voce digita
+
+local function ItemOf(loc)
+  if type(loc) ~= "table" or not (C_Item and C_Item.GetItemID) then return nil end
+  local ok, id = pcall(C_Item.GetItemID, loc)
+  return ok and id or nil
+end
+
+-- tela de venda aberta com um item: frame, local do item, commodity?
+local function CurrentSell()
+  local AH = AuctionHouseFrame
+  if not AH or not AH:IsShown() then return nil end
+  for _, sf in ipairs({ AH.CommoditiesSellFrame, AH.ItemSellFrame }) do
+    if type(sf) == "table" and sf.IsVisible and sf:IsVisible() then
+      local disp = sf.ItemDisplay
+      local loc = disp and disp.GetItemLocation and disp:GetItemLocation()
+      if not loc and sf.GetItem then loc = sf:GetItem() end
+      if ItemOf(loc) then return sf, loc, sf == AH.CommoditiesSellFrame end
+    end
+  end
+end
+
+-- menor preco por unidade de outro vendedor e o seu menor, pelo resultado
+-- da busca que a propria tela de venda faz ao receber o item (equipamento:
+-- a chave da lista que ela mostra, que pode trazer o nivel do item)
+local function Competition(sf, id, loc, commodity)
+  local CA = C_AuctionHouse
+  local other, own
+  if not CA then return nil end
+  if commodity then
+    for i = 1, (CA.GetNumCommoditySearchResults and CA.GetNumCommoditySearchResults(id)) or 0 do
+      local r = CA.GetCommoditySearchResultInfo(id, i)
+      if r and r.unitPrice and r.unitPrice > 0 then
+        local mine = r.numOwnerItems or (r.containsOwnerItem and r.quantity) or 0
+        if mine > 0 and (not own or r.unitPrice < own) then own = r.unitPrice end
+        if (r.quantity or 0) > mine and (not other or r.unitPrice < other) then other = r.unitPrice end
+      end
+    end
+  elseif CA.GetNumItemSearchResults then
+    local key = sf.listDisplayedItemKey
+    if type(key) ~= "table" or key.itemID ~= id then
+      local ok, k = pcall(CA.GetItemKeyFromItem, loc)
+      key = ok and k or nil
+    end
+    for i = 1, (key and CA.GetNumItemSearchResults(key)) or 0 do
+      local r = CA.GetItemSearchResultInfo(key, i)
+      local buyout = r and (r.buyoutAmount or r.buyoutPrice)
+      if buyout and buyout > 0 then
+        local unit = math.floor(buyout / math.max(1, r.quantity or 1) + 0.5)
+        if r.containsOwnerItem then
+          if not own or unit < own then own = unit end
+        elseif not other or unit < other then
+          other = unit
+        end
+      end
+    end
+  end
+  return other, own
+end
+
+-- quanto cada unidade te custou: o extrato (comprou ou fabricou e ainda nao
+-- vendeu), Minhas compras ou, se e produto de receita, o custo de fazer
+-- hoje (com a conta em cadeia). custo, de onde, unidades
+local function CostOf(id)
+  local c = costCache[id]
+  if c and GetTime() - c[4] < 10 then return c[1], c[2], c[3] end
+  local unit, q = StockCost(id)
+  local how = unit and "extrato"
+  if not unit then
+    local p = DB.purchases[id]
+    if p and p.unit and p.unit > 0 then
+      unit, how, q = p.unit, "compras", p.qty
+    else
+      local r = GetRecipe(id)
+      if r and r.mats and #r.mats > 0 then
+        local cost = 0
+        for _, m in ipairs(r.mats) do
+          local u = MatCost(m, r)
+          if not u then cost = nil break end
+          cost = cost + u * m.q
+        end
+        if cost and cost > 0 then unit, how = cost / ((r.made and r.made > 0) and r.made or 1), "fazer" end
+      end
+    end
+  end
+  costCache[id] = { unit, how, q, GetTime() }
+  return unit, how, q
+end
+
+-- de quanto em quanto o preco anda: sem a caixinha de cobre (leilao novo
+-- esconde), so prata inteira
+local function PriceStep(sf)
+  local mif = sf.PriceInput and sf.PriceInput.MoneyInputFrame
+  local cb = mif and mif.CopperBox
+  if type(cb) == "table" and cb.IsShown and cb:IsShown() then return 1 end
+  return 100
+end
+
+-- preco sugerido e o porque: igual ao seu anuncio, se ele ja e o mais
+-- barato; senao um passo abaixo do menor de outro vendedor; sem ninguem
+-- vendendo, a media de 7 dias. Nunca abaixo do seu minimo (custo + margem)
+local function Suggest(other, own, mk, minSell, step)
+  local s, why
+  if own and (not other or own <= other) then
+    s, why = own, "igual ao seu anuncio, que ja e o mais barato"
+  elseif other then
+    s, why = math.floor((other - 1) / step) * step, (step == 1 and "1c" or "1s") .. " abaixo do menor anuncio de outro vendedor"
+  elseif mk and mk.obs >= 2 then
+    s, why = math.floor(mk.med / step) * step, "a media de 7 dias (ninguem vendendo agora)"
+  end
+  if minSell and (not s or s < minSell) then
+    s, why = math.ceil(minSell / step) * step, "o seu minimo (custo + margem de " .. FmtQty(DB.margin or 15) .. "%)"
+  end
+  if s and s < step then s = step end
+  return s, why
+end
+
+local function SetLine(i, text) lines[i]:SetText(text or "") end
+
+-- as abas do leilao (Buy/Sell/Auctions) ficam penduradas embaixo da janela:
+-- o painel vai logo abaixo delas. Mede a aba mais baixa (a selecionada e
+-- maior); sem achar as abas, usa a altura padrao delas
+local TAB_GAP = 34
+local placedGap
+local function PlacePanel()
+  local AH = AuctionHouseFrame
+  local bottom = AH.GetBottom and AH:GetBottom()
+  local tabs = AH.Tabs
+  if type(tabs) ~= "table" then
+    tabs = { _G.AuctionHouseFrameBuyTab, _G.AuctionHouseFrameSellTab, _G.AuctionHouseFrameAuctionsTab }
+  end
+  local gap
+  if bottom then
+    for _, t in pairs(tabs) do
+      local tb = type(t) == "table" and t.IsShown and t:IsShown() and t.GetBottom and t:GetBottom()
+      if tb then gap = math.max(gap or 0, bottom - tb + 2) end
+    end
+  end
+  gap = math.min(math.max(gap or TAB_GAP, 2), 80)
+  if gap == placedGap then return end
+  placedGap = gap
+  panel:ClearAllPoints()
+  panel:SetPoint("TOPLEFT", AH, "BOTTOMLEFT", 0, -gap)
+  panel:SetPoint("TOPRIGHT", AH, "BOTTOMRIGHT", 0, -gap)
+end
+
+local function Update()
+  local sf, loc, commodity = CurrentSell()
+  if not DB or DB.ui.sellHelpOff or not sf then
+    if panel then panel:Hide() end
+    return
+  end
+  local id = ItemOf(loc)
+  local name = NameOf(id)
+  local link
+  if C_Item.GetItemLink then
+    local ok, l = pcall(C_Item.GetItemLink, loc)
+    if ok then link = l end
+  end
+  if not link then link = select(2, GetInfo(id)) end
+  local step = PriceStep(sf)
+  local other, own = Competition(sf, id, loc, commodity)
+  local mk = Market(id)
+  local cost, how, haveQ = CostOf(id)
+  local minSell = cost and TargetSell(cost)
+  local suggest, why = Suggest(other, own, mk, minSell, step)
+  local pi = sf.PriceInput
+  local price = pi and pi.GetAmount and pi:GetAmount()
+  local qi = sf.QuantityInput
+  local qty = (commodity and qi and qi.GetQuantity and qi:GetQuantity()) or 1
+  local fee, margin = Fee(), DB.margin or 15
+
+  icon:SetTexture((GetIcon and GetIcon(id)) or "Interface\\Icons\\INV_Misc_QuestionMark")
+  title:SetText("|cff33ff99FlipFacil|r  -  anunciando " .. name)
+
+  -- 1: o mercado agora
+  local parts = { "Menor de outro vendedor: " .. (other and Money(other) or (GRAY .. "ninguem" .. END)) }
+  if own then parts[#parts + 1] = "seu menor: " .. Money(own) end
+  if mk and mk.obs >= 2 then parts[#parts + 1] = "media 7 dias: " .. Money(mk.med) end
+  local rate, hours = SalesRate(id)
+  if rate then parts[#parts + 1] = "vende " .. SalesText(rate, hours) end
+  SetLine(1, table.concat(parts, GRAY .. "   |   " .. END))
+
+  -- 2: quanto te custou e o minimo pra margem
+  if cost then
+    local src = (how == "extrato" and ("extrato" .. (haveQ and (", " .. haveQ .. " un") or "")))
+      or (how == "compras" and "Minhas compras") or "custo de fazer hoje"
+    SetLine(2, "Seu custo: " .. Money(cost) .. GRAY .. " (" .. src .. ")" .. END .. "   ->   minimo p/ margem "
+      .. FmtQty(margin) .. "%: " .. Money(minSell))
+  else
+    SetLine(2, GRAY .. "Seu custo: nao sei (nao esta no extrato nem em Minhas compras)" .. END)
+  end
+
+  -- 3: o preco digitado (por unidade)
+  local de = link and DisenchantValue(link)
+  if price and price > 0 then
+    local net = price * (1 - fee)
+    local tail = (qty > 1) and ("  (x" .. qty .. ")") or ""
+    if cost then
+      local profit = net - cost
+      local pct = profit / cost * 100
+      local total = (qty > 1) and ("  (x" .. qty .. ": " .. Money(profit * qty) .. ")") or ""
+      if profit < 0 then
+        SetLine(3, "|cffff4040Preco " .. Money(price) .. ": PREJUIZO de " .. Money(-profit) .. " por unidade"
+          .. ((qty > 1) and ("  (x" .. qty .. ": -" .. Money(-profit * qty) .. ")") or "") .. "|r")
+      elseif pct < margin then
+        SetLine(3, string.format("|cffffff00Preco %s: lucro %s por unidade (%.0f%%), abaixo da margem%s|r",
+          Money(price), Money(profit), pct, total))
+      else
+        SetLine(3, string.format("|cff00ff00Preco %s: lucro %s por unidade (%.0f%%)%s|r",
+          Money(price), Money(profit), pct, total))
+      end
+    else
+      SetLine(3, "Preco " .. Money(price) .. ": voce recebe " .. Money(net) .. " por unidade (taxa "
+        .. FmtQty(DB.fee or 0) .. "%)" .. tail)
+    end
+  else
+    SetLine(3, GRAY .. "Digite o preco (ou use o sugerido) pra ver o lucro" .. END)
+  end
+
+  -- 4: avisos
+  local hints = {}
+  if price and price > 0 and other and price > other then
+    hints[#hints + 1] = "acima do menor anuncio (" .. Money(other) .. "): so vende depois dos mais baratos"
+  end
+  if minSell and other and other < minSell then
+    hints[#hints + 1] = "|cffffaa00o menor anuncio esta abaixo do seu minimo: talvez valha esperar|r"
+  end
+  if mk and mk.obs >= 2 and price and price > 0 and price < mk.med * 0.8 then
+    hints[#hints + 1] = string.format("|cffffaa00%.0f%% abaixo da media de 7 dias|r", (1 - price / mk.med) * 100)
+  end
+  if de and price and price > 0 and de > price * (1 - fee) then
+    hints[#hints + 1] = "|cffffaa00desencantar rende mais: ~" .. Money(de) .. "|r"
+  end
+  SetLine(4, table.concat(hints, GRAY .. "   |   " .. END))
+
+  if suggest then
+    useBtn.frame, useBtn.value, useBtn.why = sf, suggest, why
+    useBtn:SetText("Usar " .. Money(suggest))
+    useBtn:Show()
+  else
+    useBtn:Hide()
+  end
+  PlacePanel()
+  panel:Show()
+end
+
+local function QueueUpdate()
+  if pending or not panel then return end
+  pending = true
+  After(0.1, function()
+    pending = false
+    local ok, err = pcall(Update)
+    if not ok then
+      panel:Hide()
+      if not errShown then
+        errShown = true
+        Say("|cffff4040a ajuda na hora de anunciar falhou:|r " .. tostring(err))
+      end
+    end
+  end)
+end
+
+local function CreatePanel()
+  local AH = AuctionHouseFrame
+  local ok, p = pcall(CreateFrame, "Frame", "FlipFacilSellHelper", AH, "BackdropTemplate")
+  if not ok then p = CreateFrame("Frame", "FlipFacilSellHelper", AH) end
+  panel = p
+  p:Hide()
+  p:SetHeight(94)
+  p:SetPoint("TOPLEFT", AH, "BOTTOMLEFT", 0, -TAB_GAP) -- PlacePanel acerta embaixo das abas
+  p:SetPoint("TOPRIGHT", AH, "BOTTOMRIGHT", 0, -TAB_GAP)
+  p:SetClampedToScreen(true)
+  p:EnableMouse(true)
+  if p.SetBackdrop then
+    p:SetBackdrop({
+      bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+      edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+      tile = true, tileSize = 16, edgeSize = 16,
+      insets = { left = 4, right = 4, top = 4, bottom = 4 },
+    })
+    p:SetBackdropColor(0, 0, 0, 0.9)
+  end
+  icon = p:CreateTexture(nil, "ARTWORK")
+  icon:SetSize(16, 16)
+  icon:SetPoint("TOPLEFT", 10, -9)
+  title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  title:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+
+  -- fechar = desligar (o /ff venda liga de novo)
+  local close = CreateFrame("Button", nil, p, "UIPanelCloseButton")
+  close:SetPoint("TOPRIGHT", -2, -2)
+  close:SetScript("OnClick", function()
+    DB.ui.sellHelpOff = true
+    p:Hide()
+    Say("ajuda na hora de anunciar desligada (/ff venda liga de novo).")
+  end)
+
+  useBtn = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+  useBtn:SetSize(150, 22)
+  useBtn:SetPoint("RIGHT", close, "LEFT", -4, 0)
+  useBtn:SetScript("OnClick", function(self)
+    local sf, v = self.frame, self.value
+    local pi = sf and sf.PriceInput
+    if not (pi and pi.SetAmount and v) then return end
+    pcall(pi.SetAmount, pi, v)
+    if sf.UpdatePostState then pcall(sf.UpdatePostState, sf) end
+    QueueUpdate()
+  end)
+  useBtn:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Preco sugerido: " .. Money(self.value), 1, 0.82, 0)
+    GameTooltip:AddLine(self.why or "", 1, 1, 1, true)
+    GameTooltip:AddLine("Clique: poe esse preco por unidade na tela de venda (voce ainda confirma no "
+      .. "botao do leilao).", 0.2, 1, 0.6, true)
+    GameTooltip:Show()
+  end)
+  useBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+  for i = 1, 4 do
+    local fs = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("TOPLEFT", 10, -30 - (i - 1) * 15)
+    fs:SetPoint("RIGHT", p, "RIGHT", -10, 0)
+    fs:SetJustifyH("LEFT")
+    if fs.SetWordWrap then fs:SetWordWrap(false) end
+    lines[i] = fs
+  end
+end
+
+-- liga os ganchos quando a tela do leilao existe (ela so carrega quando
+-- voce abre o leilao pela primeira vez)
+local function Install()
+  if hooked or not AuctionHouseFrame then return end
+  hooked = true
+  CreatePanel()
+  local AH = AuctionHouseFrame
+  for _, sf in ipairs({ AH.CommoditiesSellFrame, AH.ItemSellFrame }) do
+    if type(sf) == "table" then
+      if type(sf.UpdatePostState) == "function" then pcall(hooksecurefunc, sf, "UpdatePostState", QueueUpdate) end
+      if sf.HookScript then
+        pcall(sf.HookScript, sf, "OnShow", QueueUpdate)
+        pcall(sf.HookScript, sf, "OnHide", QueueUpdate)
+      end
+    end
+  end
+end
+
+RefreshSellHelper = function()
+  if not panel then return end
+  costCache = {}
+  QueueUpdate()
+end
+
+local ef = CreateFrame("Frame")
+for _, ev in ipairs({ "ADDON_LOADED", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED",
+  "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED" }) do
+  pcall(ef.RegisterEvent, ef, ev)
+end
+ef:SetScript("OnEvent", function(_, event, a1)
+  if event == "ADDON_LOADED" then
+    if a1 == "Blizzard_AuctionHouseUI" then Install() end
+  elseif event == "AUCTION_HOUSE_SHOW" then
+    Install()
+    costCache = {}
+    QueueUpdate()
+  elseif event == "AUCTION_HOUSE_CLOSED" then
+    if panel then panel:Hide() end
+  else
+    QueueUpdate() -- busca nova: o menor anuncio pode ter mudado
+  end
+end)
+end -- fim do bloco da ajuda na hora de anunciar
+
+---------------------------------------------------------------------------
 -- Importar receitas da janela de profissao (qualquer profissao)
 ---------------------------------------------------------------------------
 -- Quando voce abre uma profissao (ou clica no link de profissao de outro
@@ -5526,7 +6265,7 @@ local function Help()
   Say("  /ff  - abre/fecha a janela")
   Say("  /ff pesquisar  - pesquisa todos os itens (com o leilao aberto)")
   Say("  /ff pesquisar fav  - pesquisa so os itens dos favoritos")
-  Say("  /ff pesquisar essencias|tecidos|pos|compras|outros  - atualiza so aquela secao")
+  Say("  /ff pesquisar essencias|tecidos|pos|compras|outros|media  - atualiza so aquela secao")
   Say("  /ff receitas  - receitas de todas as profissoes + ervas, minerios, couros e peixes "
     .. "(Pesquisar lista ve o lucro)")
   Say("  /ff fav [item]  - (des)favorita a receita do item (ex: um minerio); erva e afins: acompanha o preco")
@@ -5541,7 +6280,8 @@ local function Help()
   Say("  /ff margem N  - lucro minimo em % para 'compre ate' (agora: " .. (DB.margin or 15) .. ")")
   Say("  /ff reset  - volta a janela para o canto direito")
   Say("  /ff minimapa  - mostra/esconde o botao no minimapa")
-  Say("  /ff limpar  - apaga os precos guardados e as medicoes de vendas (giro)")
+  Say("  /ff venda  - liga/desliga a ajuda na aba Vender do leilao (custo, minimo, preco sugerido)")
+  Say("  /ff limpar  - apaga os precos guardados, as medias de 7 dias e as medicoes de vendas (giro)")
   Say("  /ff limparlog  - apaga o historico de pesquisas")
   Say("  /ff comprei [item] preco [qtd]  - registra o preco que voce pagou")
   Say("  /ff vendi [item]  - remove o registro de compra desse item")
@@ -5562,12 +6302,12 @@ SlashCmdList.FLIPFACIL = function(msg)
     local what = ({
       [""] = "tudo", tudo = "tudo", fav = "favoritos", favoritos = "favoritos",
       essencias = "ess", essencia = "ess", tecidos = "bolt", tecido = "bolt", bolt = "bolt",
-      pos = "dust", po = "dust", compras = "buy", outros = "watch",
+      pos = "dust", po = "dust", compras = "buy", outros = "watch", media = "flip", flip = "flip",
     })[arg:lower():match("^%S*")]
     if what then
       ShowWindow() StartScan(what)
     else
-      Say("uso: /ff pesquisar [fav | essencias | tecidos | pos | compras | outros]")
+      Say("uso: /ff pesquisar [fav | essencias | tecidos | pos | compras | outros | media]")
     end
   elseif cmd == "receitas" then
     TogglePicker()
@@ -5616,9 +6356,15 @@ SlashCmdList.FLIPFACIL = function(msg)
     if win then win:ClearAllPoints() win:SetPoint("RIGHT", UIParent, "RIGHT", -20, 0) end
     ShowWindow()
   elseif cmd == "limpar" then
-    DB.prices, DB.byName, DB.depth, DB.sales = {}, {}, {}, {}
-    Say("precos e medicoes de vendas (giro) apagados.")
+    DB.prices, DB.byName, DB.depth, DB.sales, DB.market = {}, {}, {}, {}, {}
+    Say("precos, medias de 7 dias e medicoes de vendas (giro) apagados.")
     RefreshAll()
+    RefreshSellHelper()
+  elseif cmd == "venda" then
+    DB.ui.sellHelpOff = (not DB.ui.sellHelpOff) or nil
+    Say(DB.ui.sellHelpOff and "ajuda na hora de anunciar desligada (/ff venda liga de novo)."
+      or "ajuda na hora de anunciar ligada: aparece embaixo do leilao, na aba Vender, com um item.")
+    RefreshSellHelper()
   elseif cmd == "limparlog" then
     DB.history = {} Say("historico de pesquisas apagado.")
   elseif cmd == "comprei" then
@@ -5709,6 +6455,7 @@ f:SetScript("OnEvent", function(_, event, arg1, arg2)
       DB.vendor = DB.vendor or {}
       DB.depth = DB.depth or {}
       DB.sales = DB.sales or {}
+      DB.market = DB.market or {}     -- media de 7 dias (um valor por dia)
       DB.profRead = DB.profRead or {}
       DB.ledger = DB.ledger or {}     -- extrato: compras, vendas, a receber
       DB.auctions = DB.auctions or {} -- seus anuncios (pro aviso de venda)

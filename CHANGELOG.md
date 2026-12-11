@@ -246,6 +246,38 @@ Mageweave Bag`, que segue favoritada por padrão), que ficam só de
   em blocos `do ... end`.
 - Correção: abrir/fechar o leilão não atualizava a janela Receitas (o botão
   Pesquisar lista ficava ligado com o leilão fechado).
+- **Média de 7 dias** (`Market`, dados em `DB.market`): além do menor preço
+  de agora, o addon guarda um resumo por dia de cada item visto nas buscas
+  (buscas a menos de 30 min uma da outra contam como uma) e calcula a média
+  de mercado = mediana das médias diárias dos últimos 7 dias.
+  - Tooltip: linha `Media 7 dias` (`agora 20% abaixo  25s (3 dias)`) e o
+    aviso **ABAIXO DA MEDIA!** quando comprar agora e revender pela média dá
+    a margem (já com a taxa), com o lucro e o "compre até". Só com preço de
+    2 dias ou mais e preço de agora com menos de 1 hora.
+  - Janela: nova seção **ABAIXO DA MÉDIA**, logo depois dos FAVORITOS, com
+    os itens acompanhados que estão baratos agora; setinhas do título ou
+    `/ff pesquisar media` conferem.
+  - Média também nos tooltips das linhas de preço, de MINHAS COMPRAS e dos
+    itens de coleta da janela Receitas.
+  - `/ff limpar` também apaga as médias.
+- **Conta em cadeia nas receitas**: `RecipeProfit` usa `MatCost(m, receita)`,
+  que compara comprar o material com fazer ele (até 3 níveis: `Bronze Bar`
+  pelo `Copper Bar` + `Tin Bar`, e essas pelo minério), com receita da
+  mesma profissão, manual ou de profissão já lida. Material sem preço no
+  leilão que dá pra fazer não deixa a receita "sem preço". Tooltip mostra
+  `(fazer)` e o que vai no material; as pesquisas (favoritos, clique na
+  linha, Pesquisar lista) buscam também os materiais dos materiais
+  (`ChainNames`). A janela Upar continua com a conta dela (`MatCost(m)` só
+  compra).
+- **Ajuda na hora de anunciar**: painel embaixo do leilão, na aba Vender,
+  com o menor anúncio de outro vendedor (e o seu), a média de 7 dias, o seu
+  custo (Extrato, Minhas compras ou custo de fazer hoje), o mínimo pra
+  margem, o lucro ou **PREJUIZO** do preço digitado (por unidade e no
+  total) e avisos (acima do menor anúncio, menor anúncio abaixo do seu
+  mínimo, bem abaixo da média, rende mais desencantar). Botão **Usar X**
+  põe o preço sugerido (1c ou 1s abaixo do menor anúncio, nunca abaixo do
+  seu mínimo). Ganchos em `UpdatePostState` das telas de venda, como o
+  Zygor do Forever. `/ff venda` liga/desliga (`DB.ui.sellHelpOff`).
 
 ## 1.1
 
