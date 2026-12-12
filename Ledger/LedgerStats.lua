@@ -1,0 +1,225 @@
+-- FlipFacil: extrato: totais por periodo, saldo por item e custo do estoque
+local ADDON_NAME, NS = ...
+local DB
+NS.OnDBReady(function(db) DB = db end)
+local ESS_PAIR, NAMES, Fee, GetRecipe = NS.ESS_PAIR, NS.NAMES, NS.Fee, NS.GetRecipe
+local IdForName, ItemName, NameOf, Net = NS.IdForName, NS.ItemName, NS.NameOf, NS.Net
+local MyProfessions, Price, PriceByName = NS.MyProfessions, NS.Price, NS.PriceByName
+local StockCost
+
+-- "a receber": quantas unidades e quanto vai chegar. Exato quando veio da
+-- aba Leiloes; so com o aviso do jogo, supoe que o lote todo vendeu
+local function PendInfo(e)
+  local q, assumed = e.q, false
+  if not q and e.upTo then q, assumed = e.upTo, true end
+  local v = e.v
+  if not v and e.gross then v = Net(e.gross) end
+  if not v and e.unit and q then v = Net(e.unit * q) end
+  return q, v, assumed
+end
+
+-- receita (ou conversao de essencia) que faz o item: mats { id, n, per }, made
+-- algum personagem seu tem a profissao (o addon ja leu ela, ou e deste)?
+local function KnowsProf(name)
+  if DB.profRead[name] then return true end
+  for _, p in ipairs(MyProfessions()) do
+    if p.name == name then return true end
+  end
+  return false
+end
+
+local function RecipeOf(it)
+  local id = it.id or IdForName(it.n)
+  if not id then return nil end
+  local r = GetRecipe(id)
+  -- receita do catalogo de profissao que voce nao tem: nao da pra supor
+  -- que voce fabricou
+  if r and r.src == "padrao" and not KnowsProf(r.prof) then r = nil end
+  if r and r.mats then
+    local mats = {}
+    for _, m in ipairs(r.mats) do mats[#mats + 1] = { id = m.id, n = NameOf(m.id, m.n), per = m.q } end
+    return mats, r.made or 1
+  end
+  local pair = ESS_PAIR[id]
+  if pair then
+    local other = NameOf(pair.other, NAMES[pair.other])
+    if pair.kind == "greater" then return { { id = pair.other, n = other, per = 3 } }, 1 end -- 3 Lesser -> 1 Greater
+    return { { id = pair.other, n = other, per = 1 } }, 3                                   -- 1 Greater -> 3 Lesser
+  end
+end
+
+-- totais do periodo e por item. Cada item tem um estoque (quantidade e
+-- quanto custou), contado em ordem de tempo. Fabricar leva o custo dos
+-- materiais junto pro produto (Copper Bar + Tin Bar compradas -> Bronze
+-- Bar): o lucro aparece no que voce vendeu e o material fica dentro dele.
+-- Venda com o dinheiro a caminho ("a receber") ja conta, pela estimativa.
+-- Saldo de cada item = voltou + a caminho - gastou - custo dos materiais
+-- + custo que foi pra outros produtos; a soma de todos e o saldo geral.
+local function Totals(from)
+  local T = { spent = 0, got = 0, pend = 0, pendN = 0, stock = 0, items = {} }
+  local items = T.items
+  local function It(n, id)
+    local key = n or "?"
+    local it = items[key]
+    if not it then
+      it = { n = key, spent = 0, got = 0, pend = 0, qb = 0, qs = 0, qp = 0, qm = 0, qu = 0,
+        costIn = 0, costOut = 0, poolQ = 0, poolC = 0, usedIn = {}, from = {}, fromQ = {}, fromId = {} }
+      items[key] = it
+    end
+    it.id = it.id or id
+    return it
+  end
+  -- material que um craft visto (movimento "fez") ainda vai usar: a
+  -- fabricacao estimada nao pode pegar dele
+  local reserve = {}
+  -- tira q unidades do estoque (nil = tudo): custo que sai junto, quanto saiu
+  local function Take(it, q)
+    local take = q and math.min(q, it.poolQ) or it.poolQ
+    if take <= 0 then return 0, 0 end
+    local c = it.poolC * take / it.poolQ
+    it.poolQ, it.poolC = it.poolQ - take, it.poolC - c
+    return c, take
+  end
+  -- fabricou "crafts" vezes: materiais saem do estoque com o custo e o
+  -- produto entra com ele. guessed = estimado (o addon nao viu o craft):
+  -- so usa material que esta no estoque (comprado ou feito no periodo) e
+  -- que nenhum craft visto vai usar
+  local function Craft(prod, made, mats, crafts, guessed)
+    local cost = 0
+    for _, m in ipairs(mats) do
+      local need = (m.per or 1) * crafts
+      local mi
+      if guessed then mi = items[m.n] else mi = It(m.n, m.id) end
+      if mi then
+        local c, took
+        if guessed then
+          c, took = Take(mi, math.max(0, math.min(need, mi.poolQ - math.max(0, reserve[m.n] or 0))))
+        else
+          reserve[m.n] = (reserve[m.n] or 0) - need
+          c, took = Take(mi, need)
+        end
+        local used = guessed and took or need
+        if used > 0 then
+          mi.qu = mi.qu + used
+          mi.costOut = mi.costOut + c
+          mi.usedIn[prod.n] = (mi.usedIn[prod.n] or 0) + used
+          prod.from[mi.n] = (prod.from[mi.n] or 0) + c
+          prod.fromQ[mi.n] = (prod.fromQ[mi.n] or 0) + used
+          prod.fromId[mi.n] = prod.fromId[mi.n] or mi.id or m.id
+          cost = cost + c
+        end
+      end
+    end
+    local q = made * crafts
+    prod.qm = prod.qm + q
+    prod.costIn = prod.costIn + cost
+    if prod.id then -- encantamento nao vira item: o custo fica como gasto dele
+      prod.poolQ, prod.poolC = prod.poolQ + q, prod.poolC + cost
+    end
+    if guessed then prod.guessed = true end
+  end
+  -- vendeu mais do que comprou/fez: se os materiais da receita estao no
+  -- estoque, supoe que voce fabricou (craft de antes do addon ver, ou
+  -- conversao de essencia). need = quanto faltou (nil = nao sabe)
+  local function Guess(it, need)
+    local mats, made = RecipeOf(it)
+    if not mats then return end
+    local crafts = 0
+    for _, m in ipairs(mats) do
+      local mi = items[m.n]
+      local free = mi and (mi.poolQ - math.max(0, reserve[m.n] or 0)) or 0
+      if free > 0 then crafts = math.max(crafts, math.floor(free / m.per + 1e-9)) end
+    end
+    if need then crafts = math.min(crafts, math.ceil(need / made)) end
+    if crafts > 0 then Craft(it, made, mats, crafts, true) end
+  end
+  -- vendeu: sai do estoque (sem quantidade: o que tinha)
+  local function Sell(it, q)
+    if (q and it.poolQ < q) or (not q and it.poolQ <= 0) then Guess(it, q and (q - it.poolQ)) end
+    Take(it, q)
+  end
+
+  -- venda de antes do extrato nunca conta; o que esta a caminho do correio
+  -- conta em qualquer periodo
+  local function In(e)
+    if e.pre then return false end
+    return e.k == "receber" or not from or (e.t or 0) >= from
+  end
+  for _, e in ipairs(DB.ledger) do
+    if e.k == "fez" and In(e) then
+      for _, m in ipairs(e.mats or {}) do
+        reserve[m.n] = (reserve[m.n] or 0) + (m.per or 1) * (e.crafts or 1)
+      end
+    end
+  end
+  local lotLeft = {} -- varios avisos do mesmo lote (sem quantidade): no maximo o lote
+  for _, e in ipairs(DB.ledger) do
+    if In(e) then
+      local v = e.v or 0
+      local q = (e.q and e.q > 0) and e.q or nil -- extrato antigo tinha venda com 0
+      local it = It(e.n, e.id)
+      if e.k == "compra" then
+        T.spent, it.spent = T.spent + v, it.spent + v
+        it.qb = it.qb + (q or 0)
+        it.poolQ, it.poolC = it.poolQ + (q or 0), it.poolC + v
+      elseif e.k == "deposito" then
+        T.spent, it.spent = T.spent + v, it.spent + v
+      elseif e.k == "fez" then
+        Craft(it, e.made or 1, e.mats or {}, e.crafts or 1, false)
+      elseif e.k == "venda" then
+        Sell(it, q)
+        T.got, it.got = T.got + v, it.got + v
+        if q then it.qs = it.qs + q else it.qsUnknown = true end
+      elseif e.k == "receber" then
+        local pq, pv, assumed = PendInfo(e)
+        if assumed and e.auction then
+          local left = lotLeft[e.auction] or pq
+          pq = math.max(0, math.min(pq, left))
+          lotLeft[e.auction] = left - pq
+          if e.unit then pv = Net(e.unit * pq) end
+        end
+        T.pendN = T.pendN + 1
+        if pv then
+          T.pend, it.pend = T.pend + pv, it.pend + pv
+        else
+          it.pendUnknown = true
+        end
+        if pq then
+          it.qp = it.qp + pq
+          if assumed then it.qpGuess = true end
+        else
+          it.qpUnknown = true
+        end
+        Sell(it, pq)
+      end
+    end
+  end
+  -- estoque: o que ficou (comprado ou fabricado no periodo), pelo leilao
+  for _, it in pairs(items) do
+    it.left = math.floor(it.poolQ + 1e-6)
+    if it.left > 0 and it.id then
+      local p = Price(it.id) or PriceByName(it.n)
+      if p then
+        it.stockValue = p * it.left * (1 - Fee())
+        T.stock = T.stock + it.stockValue
+      end
+    end
+    it.saldo = math.floor(it.got + it.pend - it.spent - it.costIn + it.costOut + 0.5)
+  end
+  return T
+end
+
+-- custo por unidade do que sobrou de um item no extrato (comprado, ou
+-- fabricado com o custo dos materiais, e ainda nao vendido): custo, quantas
+-- unidades. nil sem estoque com custo (fabricado so com material de farm
+-- entra com custo zero: nao serve de referencia)
+StockCost = function(id)
+  local n = id and (ItemName(id) or NAMES[id])
+  local it = n and Totals(nil).items[n]
+  if not it or it.poolQ < 1 or it.poolC <= 0 then return nil end
+  return it.poolC / it.poolQ, math.floor(it.poolQ + 1e-6)
+end
+
+NS.StockCost = StockCost
+NS.PendInfo = PendInfo
+NS.Totals = Totals

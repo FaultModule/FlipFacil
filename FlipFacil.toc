@@ -5,5 +5,48 @@
 ## Version: 1.2
 ## SavedVariables: FlipFacilDB
 
+# A ordem importa: cada arquivo usa o que os de cima publicaram em NS.
+
+# Base
+Core\Core.lua
+Data\Items.lua
 Catalogo.lua
-FlipFacil.lua
+Data\Catalog.lua
+Core\Util.lua
+Core\Database.lua
+
+# Precos, receitas e contas
+Prices\Prices.lua
+Recipes\Recipes.lua
+Recipes\RecipeCost.lua
+Recipes\Professions.lua
+Market\Sales.lua
+Trading\Purchases.lua
+Trading\Disenchant.lua
+Ledger\Ledger.lua
+Ledger\LedgerStats.lua
+Report\Report.lua
+Leveler\LevelerData.lua
+Leveler\LevelerPlan.lua
+
+# Leilao
+Scan\Scan.lua
+Prices\AuctionCapture.lua
+Trading\BuyDetect.lua
+Prices\VendorPrices.lua
+Recipes\ProfessionImport.lua
+
+# Interface
+UI\Theme.lua
+UI\Tooltip.lua
+UI\MainWindow.lua
+UI\RecipePicker.lua
+UI\Minimap.lua
+UI\LevelerWindow.lua
+UI\LedgerWindow.lua
+UI\LogExport.lua
+UI\SellHelper.lua
+
+# Comandos e eventos (por ultimo: usam todo o resto)
+Core\Commands.lua
+Core\Events.lua

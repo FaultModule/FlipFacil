@@ -293,6 +293,58 @@ Mageweave Bag`, que segue favoritada por padrão), que ficam só de
     "abaixo do seu custo" (só quando vender agora dá prejuízo).
   - Tooltip e MINHAS COMPRAS: "Venda mínima p/ lucro" (que já incluía a
     margem) virou duas linhas, "Lucro acima de" e "Venda p/ margem X%".
+- **Coluna "% compra"** na janela principal (à esquerda do vende/h): lucro
+  em % vendendo agora pelo menor anúncio (já sem a taxa) sobre o preço por
+  unidade da última compra do item — a compra mais nova do Extrato ou, sem
+  ela, o custo médio de Minhas compras. Mesmas cores do lucro (verde 10%+,
+  amarelo 3%+, vermelho abaixo). Só aparece em itens que você comprou; o
+  tooltip da linha mostra o preço pago e a conta. Janela 55px mais larga.
+- **Cabeçalho único das colunas** (`Item | % Compra | Venda/h | Lucro`),
+  fixo em cima da lista (não rola). Os rótulos repetidos em cada seção
+  saíram; o título da seção escondida continua mostrando o "melhor %".
+  Passar o mouse em cada coluna explica o que ela mostra. Em seções onde a
+  coluna Lucro mostra outra coisa (MINHAS COMPRAS: venda mínima; POS e
+  OUTROS: preço), o tooltip do título da seção avisa.
+- **Código dividido em módulos.** O `FlipFacil.lua` (6.700 linhas) virou
+  33 arquivos em `Core/`, `Data/`, `Prices/`, `Recipes/`, `Market/`,
+  `Trading/`, `Ledger/`, `Report/`, `Leveler/`, `Scan/` e `UI/`, cada um
+  com uma responsabilidade (veja "Estrutura do código" no README). Os
+  arquivos conversam pela tabela `NS`; o estado da sessão dividido fica em
+  `NS.State`; o banco chega em cada arquivo por `NS.OnDBReady`. Os blocos
+  `do ... end` (contorno do limite de 200 locais por arquivo) saíram.
+  Sem mudança de comportamento, a não ser a organização:
+  - Valores padrão do banco em `Core/Database.lua` (`InitDB`), fora do
+    tratamento de eventos.
+  - `Core/Events.lua` só encaminha cada evento pro módulo dono; a
+    detecção de compra (`Trading/BuyDetect.lua`) e a captura de preços dos
+    resultados do leilão (`Prices/AuctionCapture.lua`) têm o próprio código.
+  - Profissões do personagem (`MyProfessions`, `ProfRead`...) saíram da
+    janela Receitas pra `Recipes/Professions.lua`; `CoverNames` foi pra
+    pesquisa automática.
+  - A janela principal e a janela Receitas não expõem mais os frames:
+    `ResetWindowPosition`, `SetScanProgress` e `IsPickerShown`.
+  - **Depois de atualizar: feche e abra o jogo** (arquivo novo não entra
+    com `/reload`).
+- **Visual novo em todas as janelas** (principal, Receitas, Upar,
+  Extrato, log e o painel da ajuda na hora de anunciar): fundo escuro liso
+  com borda fina, barra de título com a linha verde do FlipFacil e o nome
+  da janela, botão de fechar discreto (fica vermelho no mouse), botões
+  lisos com destaque verde no mouse (a ação principal de cada janela é
+  verde: Pesquisar tudo, Pesquisar lista, Pesquisar materiais, Usar X),
+  fundo mais escuro atrás das listas, linhas alternadas e títulos de seção
+  com faixa verde. Barra de progresso da pesquisa na cor do addon. Botões
+  que não tinham texto de ajuda ganharam (Pesquisar tudo, Pesquisar
+  favoritos, Receitas, Meu nível, fechar). A janela do `/ff log` agora
+  fecha com Esc. Tudo vem de `UI/Theme.lua`, que substituiu o fundo, o
+  título, o fechar e o realce de linha que cada janela montava sozinha (e
+  os cabeçalhos de seção iguais do Upar e do Extrato).
+- **Ajuda na hora de anunciar: linha da última compra.** Embaixo do
+  resultado do preço digitado (que usa o custo médio do que sobrou), uma
+  linha nova compara o mesmo preço com a última compra do item (Extrato
+  ou, sem ela, Minhas compras): lucro ou **PREJUIZO** por unidade e no
+  total, nas mesmas cores, com o preço pago e há quanto tempo. Painel 15px
+  mais alto. `LastBuy` saiu do relatório pra `Trading/Purchases.lua`, e as
+  duas linhas usam a mesma `ProfitLine`.
 
 ## 1.1
 

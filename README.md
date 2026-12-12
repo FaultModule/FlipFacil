@@ -231,6 +231,18 @@ Mortar`) não entra, porque não faz item novo pra vender.
    ou a cada visita). Clicar numa linha, ou num item na própria tela do
    leilão, também conta como medição.
 
+   As colunas têm um **cabeçalho único** em cima da lista
+   (`Item | % Compra | Venda/h | Lucro`), que não rola; passar o mouse em
+   cada uma explica o que ela mostra.
+
+   **Coluna `% Compra`** (à esquerda do `Venda/h`): pra item que você
+   comprou, quanto lucraria em % vendendo agora pelo menor anúncio (já sem
+   a taxa) sobre o preço por unidade da **última compra** — a compra mais
+   nova do Extrato ou, sem ela, o custo médio de Minhas compras. Mesmas
+   cores do lucro (verde 10%+, amarelo 3%+, vermelho abaixo); o tooltip da
+   linha mostra o preço pago e a conta. Fica vazia em item que você não
+   comprou ou sem preço do leilão.
+
 6. **Preço de vendedor (NPC)** — ao abrir qualquer vendedor, o addon guarda o
    preço de tudo que ele vende. Material de NPC (linha, tinta, frasco,
    fluxo, carvão...) entra no custo das receitas pelo mais barato entre NPC e
@@ -406,6 +418,11 @@ Mortar`) não entra, porque não faz item novo pra vender.
       verde com lucro na margem, amarelo com lucro abaixo da margem,
       vermelho **PREJUIZO**. O depósito não entra na conta: ele volta
       quando o item vende;
+    - o mesmo preço comparado com a **última compra** do item (a compra
+      mais nova do Extrato ou, sem ela, o custo médio de Minhas compras),
+      com o preço pago e há quanto tempo, nas mesmas cores. A linha de
+      cima usa o custo médio do que sobrou; esta mostra se você ganha ou
+      perde em relação ao que pagou da última vez;
     - avisos: o NPC paga mais que o leilão (venda pro vendedor), tem
       anúncio abaixo do que o NPC paga (comprar e vender pro vendedor dá
       lucro), menor anúncio abaixo do seu custo (vender agora dá prejuízo:
@@ -463,7 +480,7 @@ do autor — confirmado que não falta nenhum tier nesse escopo:
 - **Tailoring**: Linen, Wool, Silk, Mageweave, Runecloth e seus respectivos
   Bolts.
 
-Todos os IDs estão na tabela `ID` no topo de `FlipFacil.lua`.
+Todos os IDs estão na tabela `ID` em `Data/Items.lua`.
 
 Além disso, qualquer receita favoritada (importada do jogo, criada na mão ou
 do catálogo) tem o produto e os materiais rastreados pelo itemID, e os
@@ -643,10 +660,6 @@ WoW a cada `/reload` ou logout.
   aparece pelo catálogo; pra versão exata do Forever (e as receitas novas
   dele), clique no link de profissão de outro jogador no chat (o addon lê
   do mesmo jeito) ou use `/ff receita`.
-- O código fica num arquivo só (`FlipFacil.lua`; o `Catalogo.lua` é só
-  dado), e o Lua do WoW aceita no máximo 200 variáveis locais por arquivo;
-  por isso as seções grandes ficam em blocos `do ... end` (ver Estrutura
-  do código).
 - Favorito de "outra receita do mesmo item" que só existia como
   alternativa (chave `-feitiço`) e depois virou a única receita daquele
   item pode aparecer sem a estrela na janela Receitas (o relatório mostra
@@ -690,87 +703,75 @@ WoW a cada `/reload` ou logout.
 
 ## Estrutura do código
 
-Dois arquivos, na ordem do `.toc`:
+O código fica dividido em arquivos, cada um com uma responsabilidade, e o
+`.toc` diz a ordem em que o jogo carrega cada um. **A ordem importa**: um
+arquivo só pode pegar na carga o que os de cima já publicaram.
 
-- `Catalogo.lua`: só dado, gerado por script (não edite a mão) — as
-  receitas do Classic (uma por linha: `produto quantos nível feitiço
-material*qtd ...`, `alt` no fim = segunda receita do mesmo produto), os
-  itens de coleta, os preços aproximados de NPC e os nomes em inglês. Fica
-  em `ns.catalog` (o namespace que o WoW passa pros arquivos do addon);
-  `Catalog()` no `FlipFacil.lua` monta as tabelas na primeira vez que
-  alguém precisa.
-- `FlipFacil.lua`: todo o código, dividido em seções (procure os
-  comentários `----` como separador). As seções Relatório, Janela, Janela de receitas,
-  Minimapa, Upar profissão, Pesquisa automática, Extrato e Ajuda na hora de
-  anunciar ficam dentro de um bloco `do ... end` (fechado com
-  `end -- fim do bloco ...`), assim como a média de 7 dias (junto do
-  `SavePrice`) e a conta em cadeia (`MatCost`): o Lua do WoW aceita no
-  máximo 200 variáveis locais por arquivo, e os locais de dentro de um
-  bloco não contam. O que outra seção usa fica declarado logo antes do
-  `do`. Ao criar função nova numa dessas seções, declare ela antes do bloco
-  se outra seção for chamar; senão, deixe `local` dentro do bloco. O
-  ponto mais apertado é o fim do bloco do Extrato (sobram uns 6 locais):
-  local novo no topo do arquivo antes dele, ou dentro dele, pode passar do
-  limite.
+### Como os arquivos conversam
 
-1. Itens e nomes (`ID`, `NAMES`, `ESSENCES`, `BOLTS`, `PRESETS` = reserva
-   sem o catálogo, `Catalog`, `DE`)
-2. Utilidades (`Money`, `Price`, `PriceByName`, `Pct`, `Color`, `FmtQty`;
-   no bloco da média: `SavePrice`, `Market` = média de 7 dias, `Observe`,
-   `PruneMarket`)
-3. Receitas (`GetRecipe`, `FavKey` = chave do favorito, `AltView` =
-   receita do catálogo vista como "outra receita do mesmo item",
-   `AllRecipes`, `RecipesUsing`, `NpcPrice`, `RecipeProfit`, `ToggleFav`;
-   no bloco da conta em cadeia: `MatCost`, `BuyCost`, `ChainCost`,
-   `Makers` = quem faz cada item, `CanMake`, `ChainNames`) e
-   Giro (`CommodityBook`, `ItemBook`, `RecordDepth`, `EatenFromBottom`,
-   `SalesRate`, `SalesText`)
-4. Desencanto (`DisenchantValue`)
-5. Tooltip (`AddLines`, `OnTooltip`)
-6. Relatório (`BuildModel` monta as seções e linhas; `BuildReport` vira
-   texto pro chat; `FavRow`, `RecipeTipBody`, `RecipeQueries`; ABAIXO DA
-   MÉDIA: `WatchedItems`, `FlipRow`, `MarketTip`)
-7. Janela (`CreateWindow`, `Render`, `RefreshWindow`, `RefreshAll`,
-   `OnRowClick`, `ShowRowTip`)
-8. Janela de receitas (`CreatePicker`, `RefreshPicker` monta a lista,
-   `RenderPickerRows` preenche só as linhas visíveis, `IsPicked`/`SetPicked`
-   = favorito ou preço acompanhado, `GatherTipBody`, `TogglePicker`) e
-   botão do minimapa (`CreateMinimapButton`)
-   - Upar profissão (`LEVEL_ROUTES` = rotas; `BuildPlan` monta passos,
-     lista de compras e sobras; `UnitCost` decide fazer x comprar;
-     `CreateLeveler`, `RefreshLeveler`, `ToggleLeveler`, `ScanPlan`)
-9. Pesquisa automática (`SECTION_SCAN` diz o que cada seção da janela
-   pesquisa; `SCAN_SETS` junta seções pros botões de cima; `BuildQueries`,
-   `ItemKeyFor`, `ScanGotItem`,
-   `StartScan`, `StartScanList`,
-   `StopScan`, `SendNext`, `ShowInAH`, `ScanSummary`)
-10. Exportar log (`CreateExportWindow`, `BuildLogText`); detecção de
-    compra de commodity (`pendingBuy`) e Extrato (`LedgerAdd`; anúncios:
-    hooks em `PostCommodity`/`PostItem` + `AUCTION_HOUSE_AUCTION_CREATED`;
-    aviso de venda: `AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION`; compra de
-    item: `PlaceBid` + `AUCTION_HOUSE_PURCHASE_COMPLETED`; depósito
-    perdido: `AuctionLost` espera 3s pra descartar o aviso que vem junto
-    com a venda; aba Leilões: `RequestOwned` + `OWNED_AUCTIONS_UPDATED` →
-    `SyncOwned`/`SoldRow`; correio: `RefreshMailCache`, `MatchPending`,
-    `OnTakeMail`; começo do extrato e limpeza: `Prune`; fabricação:
-    `RecipeForSpell` + `UNIT_SPELLCAST_SUCCEEDED`, `CheckEssences` +
-    `BAG_UPDATE_DELAYED`, `AddCraft`; janela: `CreateLedger`,
-    `RefreshLedger`, `Totals` com estoque por item e vendas a caminho
-    (`PendInfo`), `Craft`/`Guess` passando o custo do material pro produto,
-    `ItemRows` com os materiais embaixo do produto; `StockCost` = custo do
-    que sobrou de um item, pra ajuda na hora de anunciar)
-11. Ajuda na hora de anunciar (`Install` liga os ganchos em
-    `UpdatePostState` e `OnShow`/`OnHide` das telas de venda quando o
-    `Blizzard_AuctionHouseUI` carrega; `CurrentSell` = item na tela de
-    venda, `Competition` = menor anúncio seu e de outros, `CostOf`,
-    `PriceStep`, `Suggest`, `Update` preenche o painel de `CreatePanel`;
-    `RefreshSellHelper` pro `/ff venda`)
-12. Importar receitas da profissão (`SchematicOf` lê uma receita pela API,
-    `ImportOpenProfession`, `QueueImport`) e conferir o catálogo com o jogo
-    (`CheckCatalog`, 5s depois de entrar)
-13. Preço de vendedor (`SaveVendorPrices`)
-14. Comandos (`FavCommand`, `AddManualRecipe`, `/ff ...`)
-15. Eventos (`ADDON_LOADED`, `AUCTION_HOUSE_*`, `TRADE_SKILL_*`,
-    `MERCHANT_*`, resultados de busca: `SaveBrowse`, `SaveBook`)
+Todos dividem a tabela `NS`, que o WoW passa pra cada arquivo do addon
+(`local ADDON_NAME, NS = ...`). A regra é a mesma em todos:
+
+- **No fim do arquivo**, ele publica o que os outros usam: `NS.Money = Money`.
+- **No começo**, ele pega o que vem de arquivos carregados **antes**:
+  `local Money, Price = NS.Money, NS.Price`. O cabeçalho de cada arquivo
+  mostra tudo de que ele depende.
+- O que vem de arquivo carregado **depois** (ex.: o relatório chamando a
+  janela Receitas) é chamado como `NS.TogglePicker()`, só na hora de usar.
+- **Banco salvo**: `FlipFacilDB` só existe depois do `ADDON_LOADED`. Quem
+  usa guarda a referência com
+  `local DB` + `NS.OnDBReady(function(db) DB = db end)`.
+- **Estado da sessão** que mais de um arquivo lê ou muda fica em
+  `NS.State` (definido em `Core/Core.lua`): `ahOpen` (leilão aberto),
+  `scan` (pesquisa em andamento) e `pendingFocus`. O resto do estado fica
+  `local` no arquivo dono, e os outros mexem nele por funções (ex.:
+  `NS.SetScanProgress`, `NS.ResetWindowPosition`, `NS.IsPickerShown`).
+
+### Arquivos (na ordem do `.toc`)
+
+| Arquivo | O que faz |
+| --- | --- |
+| `Core/Core.lua` | `NS`, `NS.State`, banco (`OnDBReady`/`SetDB`), cores e `Say` |
+| `Data/Items.lua` | IDs e nomes (`ID`, `NAMES`, `ESSENCES`, `DUSTS`, `BOLTS`), `PRESETS` (receitas sem o catálogo), `DEFAULT_FAVS`, tabela de desencanto (`DE`, `ESS_PAIR`) |
+| `Catalogo.lua` | só dado, gerado por script (não edite a mão): receitas do Classic, itens de coleta, preços aproximados de NPC e nomes, em `NS.catalog` |
+| `Data/Catalog.lua` | `Catalog()` monta as tabelas do catálogo na primeira vez que alguém precisa |
+| `Core/Util.lua` | `GetInfo`, `GetIcon`, `ItemName`, `Money`, `Fee`, `Ago`, `Pct`, `Color`, `FmtQty`, `After` (timer) |
+| `Core/Database.lua` | `InitDB`: valores padrão do `FlipFacilDB` e limpeza de dados antigos |
+| `Prices/Prices.lua` | `Price`, `PriceByName`, `SavePrice` (com histórico) e `Market` (média de 7 dias, `Observe`, `PruneMarket`) |
+| `Recipes/Recipes.lua` | `GetRecipe`, `FavKey`, `AltView`, `AllRecipes`, `RecipesUsing`, `NameOf`, `NpcPrice`, `ToggleFav` |
+| `Recipes/RecipeCost.lua` | `MatCost` (conta em cadeia: `BuyCost`, `ChainCost`, `Makers`, `CanMake`), `ChainNames`, `OutPrice`, `RecipeProfit` |
+| `Recipes/Professions.lua` | `MyProfessions`, `ProfCounts`, `ProfRead`, `ReadProfession` |
+| `Market/Sales.lua` | giro: `CommodityBook`, `ItemBook`, `RecordDepth`, `EatenFromBottom`, `SalesRate`, `SalesText` |
+| `Trading/Purchases.lua` | Minhas compras: `RegisterPurchase`, `TargetSell`, `ParseBuyArgs`, `LastBuy` (preço da última compra) |
+| `Trading/Disenchant.lua` | `DisenchantValue` |
+| `Ledger/Ledger.lua` | extrato, registro: `LedgerAdd`; anúncios (hooks em `PostCommodity`/`PostItem`), aviso de venda, compra de item (`PlaceBid`), depósito perdido (`AuctionLost`), aba Leilões (`RequestOwned`, `SyncOwned`, `SoldRow`), correio (`RefreshMailCache`, `MatchPending`, `OnTakeMail`), fabricação (`RecipeForSpell`, `CheckEssences`, `AddCraft`), `Prune` |
+| `Ledger/LedgerStats.lua` | extrato, contas: `Totals` (por item, com estoque, vendas a caminho e custo passado do material pro produto), `PendInfo`, `StockCost` |
+| `Report/Report.lua` | `BuildModel` (seções e linhas da janela), `BuildReport` (texto pro chat), `FavRow`, `FlipRow`, `RecipeTipBody`, coluna `% Compra` (`AddBuyPct`) |
+| `Leveler/LevelerData.lua` | Upar: `LEVEL_ROUTES`, `LEVEL_RECIPES`, `LEVEL_NAMES`, `VENDOR_ITEMS` |
+| `Leveler/LevelerPlan.lua` | Upar: `BuildPlan` (passos, compras e sobras), `UnitCost` (fazer x comprar) |
+| `Scan/Scan.lua` | pesquisa automática: `SECTION_SCAN`, `SCAN_SETS`, `CoverNames`, `BuildQueries`, `StartScan`, `StartScanList`, `StopScan`, `SendNext`, `ScanGotItem` |
+| `Prices/AuctionCapture.lua` | guarda os preços dos resultados de busca do leilão (`SaveBrowse`, `SaveBook`) |
+| `Trading/BuyDetect.lua` | detecção de compra de commodity (`StartCommoditiesPurchase` + `COMMODITY_*`) |
+| `Prices/VendorPrices.lua` | `SaveVendorPrices` |
+| `Recipes/ProfessionImport.lua` | lê as receitas da profissão aberta (`SchematicOf`, `ImportOpenProfession`, `QueueImport`), confere o catálogo com o jogo (`CheckCatalog`) e avisa profissão não lida |
+| `UI/Theme.lua` | visual comum das janelas: `CreateWindow` (fundo, barra de título, fechar), `Button` (`primary` = ação principal), `CloseButton`, `SimpleTip`, listas (`AddInset`, `AddStripe`/`SetStripe`, `AddHover`), cabeçalhos (`StyleSection`, `SectionHeader`), `StylePanel`, `StyleStatusBar`, `Separator` |
+| `UI/Tooltip.lua` | linhas no tooltip dos itens (`AddLines`, `OnTooltip`) |
+| `UI/MainWindow.lua` | janela principal (`CreateWindow`, `Render`, `RefreshWindow`, `RefreshAll`, `QueueRefresh`, `SetStatus`) |
+| `UI/RecipePicker.lua` | janela Receitas (`CreatePicker`, `RefreshPicker`, `RenderPickerRows`, `TogglePicker`) |
+| `UI/Minimap.lua` | botão do minimapa |
+| `UI/LevelerWindow.lua` | janela Upar (`CreateLeveler`, `RefreshLeveler`, `ScanPlan`) |
+| `UI/LedgerWindow.lua` | janela Extrato (`CreateLedger`, `RefreshLedger`, `EntryRow`, `ItemRows`) |
+| `UI/LogExport.lua` | `/ff log` |
+| `UI/SellHelper.lua` | ajuda na hora de anunciar (`Install`, `CurrentSell`, `Competition`, `CostOf`, `Suggest`, `ProfitLine`, `LastBuyLine`, `Update`) |
+| `Core/Commands.lua` | comandos `/ff` |
+| `Core/Events.lua` | eventos gerais -> módulo que cuida de cada um (o Extrato, a ajuda na hora de anunciar e a detecção de compra têm os eventos nos próprios arquivos) |
+
+### Criando código novo
+
+- Função usada só no arquivo: `local function`.
+- Usada por outro arquivo: publique no fim (`NS.Nome = Nome`). Quem usa
+  pega no cabeçalho, se carrega depois; ou chama `NS.Nome(...)` na hora,
+  se carrega antes.
+- Arquivo novo: coloque no `.toc` depois dos arquivos de que ele depende.
 
 Veja também o [CHANGELOG.md](CHANGELOG.md) para o histórico de versões.
