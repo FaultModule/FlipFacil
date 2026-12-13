@@ -436,6 +436,17 @@ Mageweave Bag`, que segue favoritada por padrão), que ficam só de
     chegou a contar 43). `LotTake` em `Totals`.
   - Botão "Ler" da janela Upar ganhou texto de ajuda; o "?" da janela
     principal fala da ajuda na hora de comprar e da seção de desencanto.
+  - **Venda parcial não apaga outra venda do mesmo lote**: o jogo às vezes
+    usa o mesmo número de anúncio na linha vendida de outra venda parcial;
+    o addon sobrescrevia a quantidade e o valor da primeira (12 Strange
+    Dust viraram 9, 20 Campfire viraram 4). Agora valor diferente vira
+    outra venda (`SoldRow` em `Ledger/Ledger.lua`).
+  - **Carta de várias vendas não sai mais do lucro por causa de aviso
+    velho**: ao juntar os "a receber" que uma carta paga, os de antes do
+    extrato entravam primeiro (eram os mais antigos) e a venda inteira
+    ficava marcada como de antes do extrato (uma carta de 122 Strange Dust
+    vendidos na hora sumiu do lucro). Agora os do extrato vêm primeiro e os
+    velhos só entram se sobrar (`MatchPending` em `Ledger/Ledger.lua`).
 
 ## 1.1
 

@@ -298,7 +298,8 @@ local function PendQty(e)
   if e.gross and e.unit and e.unit > 0 then return math.floor(e.gross / e.unit + 0.5) end
 end
 
--- quais "a receber" esta carta paga, do mais antigo pro mais novo. Cada
+-- quais "a receber" esta carta paga, do mais antigo pro mais novo (os de
+-- antes do extrato por ultimo). Cada
 -- comprador de um commodity gera um aviso de venda, mas o jogo junta as
 -- vendas numa carta so: uma carta pode pagar varios. Entram so os do mesmo
 -- item que ja podiam ter chegado (o dinheiro leva 1h):
@@ -310,12 +311,19 @@ end
 -- Lista vazia: venda que o addon nao viu (offline, antes)
 local MAIL_SLACK = 300 -- carta que chega um pouco antes da hora prevista
 local function MatchPending(inv, now)
-  local due = {}
+  -- os do extrato vem antes dos de antes dele ("pre"): aviso velho que nunca
+  -- casou com carta nao pode puxar uma venda de agora pra fora do lucro
+  local due, old = {}, {}
   for j, e in ipairs(DB.ledger) do
     if e.k == "receber" and e.n == inv.n and (e.mailAt or ((e.t or 0) + MAIL_DELAY)) <= now + MAIL_SLACK then
-      if e.gross and math.abs(e.gross - inv.bid) <= 1 then return { j } end
-      due[#due + 1] = j
+      local list = e.pre and old or due
+      list[#list + 1] = j
     end
+  end
+  for _, j in ipairs(old) do due[#due + 1] = j end
+  for _, j in ipairs(due) do
+    local g = DB.ledger[j].gross
+    if g and math.abs(g - inv.bid) <= 1 then return { j } end
   end
   local unit = inv.q and inv.q > 0 and inv.bid / inv.q or nil
   local qLeft = inv.q
@@ -390,7 +398,12 @@ local function OnTakeMail(i)
   if pend then
     e.t, e.auction, e.row, e.pre = pend.t, pend.auction, pend.row, pend.pre
     L[idx[1]] = e
-    for k = #idx, 2, -1 do table.remove(L, idx[k]) end
+    -- tira os outros de tras pra frente (a lista vem fora de ordem: os
+    -- "pre" vao no fim)
+    local rest = {}
+    for k = 2, #idx do rest[#rest + 1] = idx[k] end
+    table.sort(rest, function(a, b) return a > b end)
+    for _, j in ipairs(rest) do table.remove(L, j) end
     if NS.RefreshLedger then NS.RefreshLedger() end
   else
     -- o dinheiro leva 1h: carta pega menos de 1h depois do extrato comecar
@@ -427,8 +440,11 @@ local function SoldRow(aid, id, n, info, now)
   local mailAt = info.timeLeftSeconds and (now + info.timeLeftSeconds) or nil
   local soldT = mailAt and (mailAt - MAIL_DELAY) or nil
   local target
-  for _, e in ipairs(L) do -- ja ligado a esta venda
-    if e.row == aid then
+  -- ja ligado a esta venda. O jogo reaproveita o numero do anuncio na linha
+  -- vendida de outra venda parcial do mesmo lote: valor diferente e outra
+  -- venda, nao pode sobrescrever a primeira
+  for _, e in ipairs(L) do
+    if e.row == aid and (not e.gross or not gross or e.gross == gross) then
       if e.k ~= "receber" then return false end -- dinheiro ja foi pego
       target = e
       break
