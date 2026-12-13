@@ -16,7 +16,7 @@ local win, statusBar -- a janela e a barra de progresso da pesquisa (criadas no 
 local ROW_H = 18
 local RefreshWindow, RefreshAll, SetStatus, LinkToChat, QueueRefresh, ShowWindow, ToggleWindow
 
-local reportChild, status, scanBtn, favScanBtn, feeBox, marginBox
+local reportChild, status, scanBtn, favScanBtn, feeBox, marginBox, feeLabel
 local WIN_W = 535
 local LIST_W = WIN_W - 42 -- largura das linhas (tira margem e barra de rolagem)
 local GIRO_W, VALUE_W = 60, 150 -- colunas da direita: vende/h e lucro/preco
@@ -316,6 +316,8 @@ RefreshWindow = function()
     if State.ahOpen then scanBtn:Enable() favScanBtn:Enable() else scanBtn:Disable() favScanBtn:Disable() end
   end
   if not feeBox:HasFocus() then feeBox:SetText(FmtQty(DB.fee or 0)) end
+  -- taxa 0 deixa todo lucro maior do que e de verdade
+  feeLabel:SetText((DB.fee or 0) == 0 and "|cffff4040Taxa do leilao (zerada!)|r" or "Taxa do leilao")
   if not marginBox:HasFocus() then marginBox:SetText(FmtQty(DB.margin or 15)) end
   IdleStatus()
 end
@@ -375,6 +377,8 @@ local function CreateWindow()
     GameTooltip:AddLine("vende/h: estimativa de vendas por hora (melhora a cada pesquisa)", 1, 1, 1)
     GameTooltip:AddLine("ABAIXO DA MEDIA: barato agora, da pra revender pela media de 7 dias", 1, 1, 1)
     GameTooltip:AddLine("Na aba Vender do leilao: custo, minimo e preco sugerido (/ff venda desliga)", 1, 1, 1)
+    GameTooltip:AddLine("Na aba Comprar do leilao: preco maximo e dias pra vender (/ff compra desliga)", 1, 1, 1)
+    GameTooltip:AddLine("COMPRAR PRA DESENCANTAR: equipamento que vale mais desencantado", 1, 1, 1)
     GameTooltip:AddLine("Botao direito no titulo FAVORITOS: ordena por % / giro / lucro/h", 1, 1, 1)
     GameTooltip:AddLine("Clique na linha: atualiza e mostra no leilao", 1, 1, 1)
     GameTooltip:AddLine("Shift+clique: link no chat", 1, 1, 1)
@@ -537,9 +541,10 @@ local function CreateWindow()
     eb:SetScript("OnLeave", function() GameTooltip:Hide() end)
     return eb, fs, pct
   end
-  local feeLabel, feePct, marginLabel
+  local feePct, marginLabel
   feeBox, feeLabel, feePct = NumBox("FlipFacilFeeBox", "Taxa do leilao",
-    "Parte da venda que fica com o leilao (5% no da faccao, 15% no neutro). Entra em todas as contas de lucro.",
+    "Parte da venda que fica com o leilao (5% no da faccao, 15% no neutro). Entra em todas as contas de lucro. "
+      .. "Em vermelho quando esta em 0: o lucro aparece maior do que e.",
     function() return DB.fee or 0 end, function(v) DB.fee = v end)
   feeLabel:SetPoint("BOTTOMLEFT", 14, 15)
   marginBox, marginLabel = NumBox("FlipFacilMarginBox", "Margem",

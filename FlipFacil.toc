@@ -23,6 +23,7 @@ Recipes\Professions.lua
 Market\Sales.lua
 Trading\Purchases.lua
 Trading\Disenchant.lua
+Trading\BuyLimits.lua
 Ledger\Ledger.lua
 Ledger\LedgerStats.lua
 Report\Report.lua
@@ -38,6 +39,7 @@ Recipes\ProfessionImport.lua
 
 # Interface
 UI\Theme.lua
+UI\AHPanel.lua
 UI\Tooltip.lua
 UI\MainWindow.lua
 UI\RecipePicker.lua
@@ -46,6 +48,7 @@ UI\LevelerWindow.lua
 UI\LedgerWindow.lua
 UI\LogExport.lua
 UI\SellHelper.lua
+UI\BuyHelper.lua
 
 # Comandos e eventos (por ultimo: usam todo o resto)
 Core\Commands.lua

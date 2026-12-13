@@ -6,6 +6,7 @@ local ESS_PAIR, NAMES, Fee, GetRecipe = NS.ESS_PAIR, NS.NAMES, NS.Fee, NS.GetRec
 local IdForName, ItemName, NameOf, Net = NS.IdForName, NS.ItemName, NS.NameOf, NS.Net
 local MyProfessions, Price, PriceByName = NS.MyProfessions, NS.Price, NS.PriceByName
 local StockCost
+local DE_LABEL = "desencanto" -- "usou 12 em desencanto" (o item vira varios produtos)
 
 -- "a receber": quantas unidades e quanto vai chegar. Exato quando veio da
 -- aba Leiloes; so com o aviso do jogo, supoe que o lote todo vendeu
@@ -118,18 +119,47 @@ local function Totals(from)
     end
     if guessed then prod.guessed = true end
   end
+  -- desencantou q unidades: o item sai do estoque e o custo dele vai pro
+  -- que saiu, dividido pelo valor no leilao (sem preco: pela quantidade)
+  local function Disenchant(src, q, out)
+    reserve[src.n] = (reserve[src.n] or 0) - q
+    local c = Take(src, q)
+    src.qu = src.qu + q
+    src.costOut = src.costOut + c
+    src.usedIn[DE_LABEL] = (src.usedIn[DE_LABEL] or 0) + q
+    local weights, total = {}, 0
+    for i, o in ipairs(out) do
+      weights[i] = ((o.id and Price(o.id)) or PriceByName(o.n) or 1) * (o.q or 1)
+      total = total + weights[i]
+    end
+    for i, o in ipairs(out) do
+      local share = total > 0 and c * weights[i] / total or 0
+      local prod = It(o.n, o.id)
+      prod.qm = prod.qm + (o.q or 1)
+      prod.costIn = prod.costIn + share
+      prod.poolQ, prod.poolC = prod.poolQ + (o.q or 1), prod.poolC + share
+      prod.from[src.n] = (prod.from[src.n] or 0) + share
+      prod.fromQ[src.n] = (prod.fromQ[src.n] or 0) + q
+      prod.fromId[src.n] = prod.fromId[src.n] or src.id
+      prod.fromDE = true
+    end
+  end
   -- vendeu mais do que comprou/fez: se os materiais da receita estao no
   -- estoque, supoe que voce fabricou (craft de antes do addon ver, ou
   -- conversao de essencia). need = quanto faltou (nil = nao sabe)
   local function Guess(it, need)
     local mats, made = RecipeOf(it)
     if not mats then return end
-    local crafts = 0
+    -- quantos crafts os materiais livres pagam: o mais escasso manda (falta
+    -- de um material trava a receita)
+    local crafts
     for _, m in ipairs(mats) do
       local mi = items[m.n]
       local free = mi and (mi.poolQ - math.max(0, reserve[m.n] or 0)) or 0
-      if free > 0 then crafts = math.max(crafts, math.floor(free / m.per + 1e-9)) end
+      local c = math.floor(math.max(0, free) / (m.per or 1) + 1e-9)
+      crafts = crafts and math.min(crafts, c) or c
     end
+    crafts = crafts or 0
     if need then crafts = math.min(crafts, math.ceil(need / made)) end
     if crafts > 0 then Craft(it, made, mats, crafts, true) end
   end
@@ -150,9 +180,26 @@ local function Totals(from)
       for _, m in ipairs(e.mats or {}) do
         reserve[m.n] = (reserve[m.n] or 0) + (m.per or 1) * (e.crafts or 1)
       end
+    elseif e.k == "desenc" and In(e) and e.n then
+      reserve[e.n] = (reserve[e.n] or 0) + (e.q or 1)
     end
   end
-  local lotLeft = {} -- varios avisos do mesmo lote (sem quantidade): no maximo o lote
+  -- quanto falta vender de cada lote (anuncio): comeca no lote do primeiro
+  -- aviso (upTo) e desconta toda venda do anuncio, exata ou estimada. O
+  -- aviso sem quantidade (que supoe o lote todo) fica limitado ao que falta:
+  -- varios avisos do mesmo lote nunca somam mais que ele
+  local lotLeft = {}
+  -- desconta q do lote do anuncio; estimated = supoe o lote todo (corta no
+  -- que falta). Devolve a quantidade que vale
+  local function LotTake(e, q, estimated)
+    if not e.auction or not q then return q end
+    local left = lotLeft[e.auction]
+    if left == nil then left = e.upTo end
+    if left == nil then return q end -- sem o tamanho do lote: nao da pra limitar
+    if estimated then q = math.max(0, math.min(q, left)) end
+    lotLeft[e.auction] = math.max(0, left - q)
+    return q
+  end
   for _, e in ipairs(DB.ledger) do
     if In(e) then
       local v = e.v or 0
@@ -166,18 +213,17 @@ local function Totals(from)
         T.spent, it.spent = T.spent + v, it.spent + v
       elseif e.k == "fez" then
         Craft(it, e.made or 1, e.mats or {}, e.crafts or 1, false)
+      elseif e.k == "desenc" then
+        Disenchant(it, e.q or 1, e.out or {})
       elseif e.k == "venda" then
+        LotTake(e, q, false)
         Sell(it, q)
         T.got, it.got = T.got + v, it.got + v
         if q then it.qs = it.qs + q else it.qsUnknown = true end
       elseif e.k == "receber" then
         local pq, pv, assumed = PendInfo(e)
-        if assumed and e.auction then
-          local left = lotLeft[e.auction] or pq
-          pq = math.max(0, math.min(pq, left))
-          lotLeft[e.auction] = left - pq
-          if e.unit then pv = Net(e.unit * pq) end
-        end
+        pq = LotTake(e, pq, assumed)
+        if assumed and pq and e.unit then pv = Net(e.unit * pq) end
         T.pendN = T.pendN + 1
         if pv then
           T.pend, it.pend = T.pend + pv, it.pend + pv
@@ -187,10 +233,12 @@ local function Totals(from)
         if pq then
           it.qp = it.qp + pq
           if assumed then it.qpGuess = true end
+          Sell(it, pq)
         else
+          -- so o aviso, sem quantidade: nao mexe no estoque (tirar tudo
+          -- zerava o custo do que sobrou)
           it.qpUnknown = true
         end
-        Sell(it, pq)
       end
     end
   end
@@ -220,6 +268,22 @@ StockCost = function(id)
   return it.poolC / it.poolQ, math.floor(it.poolQ + 1e-6)
 end
 
+-- ultima venda do item no extrato (dinheiro ja pego ou a caminho): preco
+-- por unidade antes da taxa, quando. nil sem venda com preco
+local function LastSale(id)
+  local L = DB and DB.ledger
+  for i = #(L or {}), 1, -1 do
+    local e = L[i]
+    if e.id == id and (e.k == "venda" or e.k == "receber") then
+      local q, gross = e.q, e.bid or e.gross
+      if q and q > 0 and gross and gross > 0 then return gross / q, e.t end
+      if e.unit and e.unit > 0 then return e.unit, e.t end
+      if e.buyout and e.buyout > 0 then return e.buyout / ((q and q > 0) and q or 1), e.t end
+    end
+  end
+end
+
 NS.StockCost = StockCost
+NS.LastSale = LastSale
 NS.PendInfo = PendInfo
 NS.Totals = Totals

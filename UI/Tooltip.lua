@@ -6,7 +6,9 @@ local ESS_PAIR, Ago, Color, DisenchantValue = NS.ESS_PAIR, NS.Ago, NS.Color, NS.
 local Fee, FmtQty, GetRecipe, Market, Money = NS.Fee, NS.FmtQty, NS.GetRecipe, NS.Market, NS.Money
 local NameOf, Price, RecipeProfit = NS.NameOf, NS.Price, NS.RecipeProfit
 local RecipesUsing, SalesRate, SalesText = NS.RecipesUsing, NS.SalesRate, NS.SalesText
-local TargetSell = NS.TargetSell
+local LastSale, TargetSell = NS.LastSale, NS.TargetSell
+local MaxBuy, ProfitFloor = NS.MaxBuy, NS.ProfitFloor
+local RECENT_SALE = 86400 -- venda das ultimas 24 h aparece no tooltip
 
 ---------------------------------------------------------------------------
 -- Tooltip
@@ -42,16 +44,22 @@ local function AddLines(tt, link)
   local rate, hours = SalesRate(id)
   if rate then Line("Vende no leilao (estim.):", SalesText(rate, hours)) end
 
+  -- vendeu ha pouco: antes de recomprar, lembra o preco que voce vendeu
+  local sold, soldT = LastSale(id)
+  if sold and soldT and time() - soldT < RECENT_SALE then
+    Line("Voce vendeu " .. Ago(soldT) .. " por:", Money(sold) .. " cada")
+  end
+
   local bought = DB.purchases[id]
   if bought then
     Line("Comprado (media):", Money(bought.unit) .. "  x" .. bought.qty)
-    Line("Lucro acima de:", Money(math.ceil(bought.unit / (1 - Fee()))))
+    Line("Lucro acima de:", Money(ProfitFloor(bought.unit)))
     Line("Venda p/ margem " .. FmtQty(DB.margin or 15) .. "%:", Money(TargetSell(bought.unit)))
   end
 
   local de, missing, ilvl, deStale = DisenchantValue(link)
   if de then
-    local limit = de / (1 + (DB.margin or 15) / 100)
+    local limit = MaxBuy(de)
     Line("Desencanto ~ (nivel " .. ilvl .. "):", Money(de) .. (deStale and " |cff888888(antigo)|r" or ""))
     Line("Compre para desencantar ate:", Money(limit))
     if ah then

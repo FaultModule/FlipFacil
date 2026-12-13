@@ -10,6 +10,7 @@ local Market, MatCost, Money, NameOf = NS.Market, NS.MatCost, NS.Money, NS.NameO
 local NpcPrice, OutPrice, Pct, Price = NS.NpcPrice, NS.OutPrice, NS.Pct, NS.Price
 local RecipeProfit, SalesRate, SalesText = NS.RecipeProfit, NS.SalesRate, NS.SalesText
 local LastBuy, TargetSell = NS.LastBuy, NS.TargetSell
+local DisenchantDeals, MaxBuy, ProfitFloor = NS.DisenchantDeals, NS.MaxBuy, NS.ProfitFloor
 
 ---------------------------------------------------------------------------
 -- Relatorio: secoes com linhas, usadas pela janela (interativa) e pelo chat
@@ -130,8 +131,8 @@ function RecipeTipBody(tt, r)
     tt:AddDoubleLine("Lucro (taxa " .. (DB.fee or 0) .. "%):", ProfitText(profit, pct), 1, 0.82, 0, 1, 1, 1)
     if #r.mats == 1 then
       local m = r.mats[1]
-      tt:AddDoubleLine("Compre " .. NameOf(m.id, m.n) .. " ate:",
-        Money(sell * r.made * (1 - Fee()) / m.q), 1, 0.82, 0, 1, 1, 1)
+      tt:AddDoubleLine("Compre " .. NameOf(m.id, m.n) .. " ate (margem " .. FmtQty(DB.margin or 15) .. "%):",
+        Money(MaxBuy(sell * r.made * (1 - Fee()) / m.q)), 1, 0.82, 0, 1, 1, 1)
     end
   end
   local rate = AddSalesLine(tt, r.out)
@@ -191,7 +192,7 @@ local function FavRow(r)
   if #r.mats == 1 then
     -- receita de 1 material so (minerio -> barra): ate quanto pagar nele
     local m = r.mats[1]
-    l2 = l2 .. "  |  " .. NameOf(m.id, m.n) .. " ate " .. Money(sell * r.made * (1 - Fee()) / m.q)
+    l2 = l2 .. "  |  " .. NameOf(m.id, m.n) .. " ate " .. Money(MaxBuy(sell * r.made * (1 - Fee()) / m.q))
   end
   if rate then l2 = l2 .. "  |  vende " .. SalesText(rate, hours) end
   row.line2 = GRAY .. l2 .. END
@@ -267,6 +268,34 @@ local function FlipRow(id, mk)
     AddSalesLine(tt, id)
     tt:AddLine("Media de " .. mk.obs .. " observacoes em " .. mk.days .. " dias. Item que vende pouco "
       .. "(vende/h baixo) demora pra revender.", 0.6, 0.6, 0.6, true)
+  end
+  return row
+end
+
+-- linha da secao COMPRAR PRA DESENCANTAR. A coluna da direita mostra o
+-- "compre ate" (o numero que serve na hora de comprar: continua certo se o
+-- preco mudar); o preco de agora fica ao lado do nome. O % (cor e ordem) e
+-- o quanto o preco de agora esta abaixo do limite, em lucro estimado. O
+-- lucro em ouro so no tooltip: e uma media, so vale em quantidade
+local DEAL_ROWS = 15 -- o resto fica de fora (lista pode ser grande)
+local function DealRow(d)
+  local name = NameOf(d.id)
+  local row = { name = name, icon = d.id, link = d.id, pct = d.pct, stale = d.stale,
+    sub = "agora " .. Money(d.price),
+    value = string.format("%sate %s  %.0f%%|r", Color(d.pct), Money(d.upTo), d.pct), queries = { Exact(name) } }
+  row.line1 = string.format("  %s: %scompre ate %s%s  (agora %s, %.0f%%)%s", name, Color(d.pct), Money(d.upTo),
+    END, Money(d.price), d.pct, StaleTag(d.stale))
+  row.line2 = GRAY .. "      desencanto ~" .. Money(d.de) .. " por item (media)" .. END
+  row.tip = function(tt)
+    tt:AddLine(name, 1, 1, 1)
+    tt:AddLine("Comprar e desencantar: o que sai dele vale mais que o preco.", 0.6, 0.6, 0.6, true)
+    tt:AddDoubleLine("Compre ate (margem " .. FmtQty(DB.margin or 15) .. "%):", Money(d.upTo), 1, 0.82, 0, 1, 1, 1)
+    tt:AddDoubleLine("Leilao agora (menor):", Money(d.price) .. AgeText(d.t), 1, 1, 1, 1, 1, 1)
+    tt:AddDoubleLine("Desencanto (media, taxa " .. FmtQty(DB.fee or 0) .. "%):", Money(d.de), 1, 1, 1, 1, 1, 1)
+    tt:AddDoubleLine("Lucro estimado por item:", "~" .. ProfitText(d.profit, d.pct), 1, 1, 1, 1, 1, 1)
+    tt:AddLine("O lucro e uma media: cada item da uma quantidade diferente de po e as vezes essencia, e "
+      .. "so o anuncio mais barato esta nesse preco. Vale em quantidade: compre os que estiverem ate o "
+      .. "limite.", 0.6, 0.6, 0.6, true)
   end
   return row
 end
@@ -402,7 +431,7 @@ function BuildModel()
       row.line1 = string.format("  %s: %sLucro %s (%.0f%%)%s%s",
         b[1], Color(row.pct), Money(profit), row.pct, END, StaleTag(cs, bs))
       row.line2 = GRAY .. "      " .. b[4] .. "x tecido " .. Money(cost) .. "  |  Bolt " .. Money(bolt)
-        .. "  |  tecido ate " .. Money(bolt * (1 - fee) / b[4]) .. END
+        .. "  |  tecido ate " .. Money(MaxBuy(bolt * (1 - fee) / b[4])) .. END
     else
       row.line1 = "  " .. b[1] .. ": " .. NO_PRICE
     end
@@ -413,7 +442,8 @@ function BuildModel()
       tt:AddDoubleLine("Venda do Bolt:", bolt and (Money(bolt) .. AgeText(bt)) or NO_PRICE, 1, 0.82, 0, 1, 1, 1)
       if row.pct then
         tt:AddDoubleLine("Lucro (taxa " .. (DB.fee or 0) .. "%):", ProfitText(profit, row.pct), 1, 0.82, 0, 1, 1, 1)
-        tt:AddDoubleLine("Compre " .. cloth .. " ate:", Money(bolt * (1 - fee) / b[4]), 1, 0.82, 0, 1, 1, 1)
+        tt:AddDoubleLine("Compre " .. cloth .. " ate (margem " .. FmtQty(DB.margin or 15) .. "%):",
+          Money(MaxBuy(bolt * (1 - fee) / b[4])), 1, 0.82, 0, 1, 1, 1)
       end
       AddSalesLine(tt, b[3])
     end
@@ -422,6 +452,27 @@ function BuildModel()
   table.sort(bRows, BySortPct)
   S[#S + 1] = { key = "bolt", title = "TECIDOS -> BOLT", note = "melhores primeiro", valueLabel = "lucro",
     rows = bRows }
+
+  -- comprar pra desencantar: itens com preco que valem mais desencantados
+  local deRows = {}
+  for i, d in ipairs(DisenchantDeals()) do
+    if i > DEAL_ROWS then break end
+    deRows[#deRows + 1] = DealRow(d)
+  end
+  S[#S + 1] = { key = "deal", title = "COMPRAR PRA DESENCANTAR",
+    note = "itens do leilao que valem mais desencantados, melhores primeiro", valueLabel = "compre ate",
+    rows = deRows, empty = {
+      line1 = "  " .. GRAY .. "nenhum item visto no leilao vale mais desencantado agora" .. END,
+      name = GRAY .. "nada vale desencantar agora" .. END, value = "",
+      tip = function(tt)
+        tt:AddLine("Comprar pra desencantar", 1, 1, 1)
+        tt:AddLine("Aqui aparece o equipamento verde ou azul visto no leilao nas ultimas 24 h cujo "
+          .. "preco esta abaixo do valor do desencanto com a sua margem (" .. FmtQty(DB.margin or 15)
+          .. "%), ja tirando a taxa.", 0.8, 0.8, 0.8, true)
+        tt:AddLine("O addon so conhece o preco do que voce ja viu: navegue pelas categorias de armadura e "
+          .. "arma no leilao. Precisa tambem do preco dos pos e essencias (Pesquisar tudo).",
+          0.8, 0.8, 0.8, true)
+      end } }
 
   -- minhas compras: custo pago e venda minima
   local pRows = {}
@@ -437,7 +488,7 @@ function BuildModel()
       local ah, _, t = Price(id)
       tt:AddLine(name, 1, 1, 1)
       tt:AddDoubleLine("Comprado (media):", Money(p.unit) .. "  x" .. p.qty, 1, 1, 1, 1, 1, 1)
-      tt:AddDoubleLine("Lucro acima de:", Money(math.ceil(p.unit / (1 - Fee()))), 1, 1, 1, 1, 1, 1)
+      tt:AddDoubleLine("Lucro acima de:", Money(ProfitFloor(p.unit)), 1, 1, 1, 1, 1, 1)
       tt:AddDoubleLine("Venda p/ margem " .. FmtQty(DB.margin or 15) .. "%:", Money(target), 1, 0.82, 0, 1, 1, 1)
       tt:AddDoubleLine("Leilao agora:", ah and (Money(ah) .. AgeText(t)) or NO_PRICE, 1, 1, 1, 1, 1, 1)
       MarketTip(tt, id)

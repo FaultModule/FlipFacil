@@ -7,6 +7,8 @@ local FmtQty, GetIcon, GetInfo, GetRecipe = NS.FmtQty, NS.GetIcon, NS.GetInfo, N
 local Market, MatCost, Money, NameOf = NS.Market, NS.MatCost, NS.Money, NS.NameOf
 local SalesRate, SalesText, Say, StockCost = NS.SalesRate, NS.SalesText, NS.Say, NS.StockCost
 local Ago, LastBuy, TargetSell, Theme = NS.Ago, NS.LastBuy, NS.TargetSell, NS.Theme
+local ESS_PAIR, LOT_HOURS, Price, SuggestedLot = NS.ESS_PAIR, NS.LOT_HOURS, NS.Price, NS.SuggestedLot
+local CreateAHPanel, PlaceUnderAH, ProfitFloor = NS.CreateAHPanel, NS.PlaceUnderAH, NS.ProfitFloor
 
 ---------------------------------------------------------------------------
 -- Ajuda na hora de anunciar (aba Vender do leilao)
@@ -16,7 +18,9 @@ local Ago, LastBuy, TargetSell, Theme = NS.Ago, NS.LastBuy, NS.TargetSell, NS.Th
 -- o item te custou (extrato, Minhas compras ou o custo de fazer hoje), a
 -- partir de quanto da lucro, o preco da margem, quanto o NPC paga e quanto
 -- voce ganha (ou perde) no preco digitado, pelo seu custo e pela ultima
--- compra do item. O botao "Usar" poe o preco
+-- compra do item, o deposito da duracao escolhida e avisos (lote grande
+-- demais pro giro, essencia que rende mais na outra forma, NPC, desencanto).
+-- O botao "Usar" poe o preco
 -- sugerido: um pouco abaixo do menor anuncio de outro vendedor, se ainda da
 -- lucro (veja Suggest), e nunca abaixo do que o NPC paga.
 -- Ganchos: UpdatePostState das telas de venda (o jogo chama a cada mudanca
@@ -24,8 +28,8 @@ local Ago, LastBuy, TargetSell, Theme = NS.Ago, NS.LastBuy, NS.TargetSell, NS.Th
 -- /ff venda liga/desliga (DB.ui.sellHelpOff).
 local RefreshSellHelper -- usada pelo /ff venda
 
-local panel, icon, title, useBtn
-local lines = {}
+local NUM_LINES = 5
+local panel, useBtn
 local hooked, pending, errShown = false, false, false
 local costCache = {} -- itemID -> { custo, de onde, unidades, quando }: nao muda enquanto voce digita
 
@@ -178,7 +182,53 @@ local function Suggest(other, own, mk, cost, minSell, npcFloor, step, fee)
   return s, why
 end
 
-local function SetLine(i, text) lines[i]:SetText(text or "") end
+local function SetLine(i, text) panel:SetLine(i, text) end
+
+-- deposito do anuncio na duracao escolhida (volta se vender, perde se
+-- expirar ou cancelar): cobre, horas. nil se o jogo nao informar
+local DURATION_HOURS = { 12, 24, 48 }
+local function Deposit(sf, id, loc, commodity, qty)
+  local okD, dur = false, nil
+  if sf.GetDuration then okD, dur = pcall(sf.GetDuration, sf) end
+  if not okD then dur = nil end
+  local dep
+  if sf.GetDepositAmount then
+    local ok, d = pcall(sf.GetDepositAmount, sf)
+    if ok then dep = tonumber(d) end
+  end
+  local CA = C_AuctionHouse
+  if not dep and dur and CA then
+    local ok, d
+    if commodity and CA.CalculateCommodityDeposit then
+      ok, d = pcall(CA.CalculateCommodityDeposit, id, dur, qty)
+    elseif not commodity and CA.CalculateItemDeposit then
+      ok, d = pcall(CA.CalculateItemDeposit, loc, dur, qty)
+    end
+    if ok then dep = tonumber(d) end
+  end
+  return dep, dur and DURATION_HOURS[dur]
+end
+
+-- essencia: rende mais na outra forma (3 Lesser = 1 Greater)? texto do aviso
+local ESS_EDGE = 1.03 -- so avisa com pelo menos 3% de diferenca
+local function EssenceHint(id, price)
+  local pair = ESS_PAIR[id]
+  local other = pair and Price(pair.other)
+  if not (other and price and price > 0) then return nil end
+  if pair.kind == "lesser" and other > 3 * price * ESS_EDGE then
+    return "|cffffaa00junte 3 em 1 Greater: rende " .. Money(other) .. " contra " .. Money(3 * price) .. " (3x esta)|r"
+  elseif pair.kind == "greater" and 3 * other > price * ESS_EDGE then
+    return "|cffffaa00quebre em 3 Lesser: rende " .. Money(3 * other) .. " contra " .. Money(price) .. "|r"
+  end
+end
+
+-- lote maior do que o giro vende em meio dia? texto do aviso
+local function LotHint(id, qty)
+  local lot, perDay = SuggestedLot(id)
+  if not lot or qty <= lot then return nil end
+  return string.format("|cffffaa00lote grande: vende ~%s/dia, anuncie ate %d por vez (o que vende em %dh)|r",
+    FmtQty(math.floor(perDay * 10 + 0.5) / 10), lot, LOT_HOURS)
+end
 
 -- "<prefixo>: lucro X por unidade (Y%)" ou PREJUIZO, na cor do resultado:
 -- vermelho = prejuizo, amarelo = lucro abaixo da margem, verde = bateu a margem
@@ -209,33 +259,6 @@ local function LastBuyLine(id, net, qty, margin)
   return ProfitLine(label, net, last, qty, margin)
 end
 
--- as abas do leilao (Buy/Sell/Auctions) ficam penduradas embaixo da janela:
--- o painel vai logo abaixo delas. Mede a aba mais baixa (a selecionada e
--- maior); sem achar as abas, usa a altura padrao delas
-local TAB_GAP = 34
-local placedGap
-local function PlacePanel()
-  local AH = AuctionHouseFrame
-  local bottom = AH.GetBottom and AH:GetBottom()
-  local tabs = AH.Tabs
-  if type(tabs) ~= "table" then
-    tabs = { _G.AuctionHouseFrameBuyTab, _G.AuctionHouseFrameSellTab, _G.AuctionHouseFrameAuctionsTab }
-  end
-  local gap
-  if bottom then
-    for _, t in pairs(tabs) do
-      local tb = type(t) == "table" and t.IsShown and t:IsShown() and t.GetBottom and t:GetBottom()
-      if tb then gap = math.max(gap or 0, bottom - tb + 2) end
-    end
-  end
-  gap = math.min(math.max(gap or TAB_GAP, 2), 80)
-  if gap == placedGap then return end
-  placedGap = gap
-  panel:ClearAllPoints()
-  panel:SetPoint("TOPLEFT", AH, "BOTTOMLEFT", 0, -gap)
-  panel:SetPoint("TOPRIGHT", AH, "BOTTOMRIGHT", 0, -gap)
-end
-
 local function Update()
   local sf, loc, commodity = CurrentSell()
   if not DB or DB.ui.sellHelpOff or not sf then
@@ -263,8 +286,8 @@ local function Update()
   local qi = sf.QuantityInput
   local qty = (commodity and qi and qi.GetQuantity and qi:GetQuantity()) or 1
 
-  icon:SetTexture((GetIcon and GetIcon(id)) or "Interface\\Icons\\INV_Misc_QuestionMark")
-  title:SetText("|cff33ff99FlipFacil|r  -  anunciando " .. name)
+  panel.icon:SetTexture((GetIcon and GetIcon(id)) or "Interface\\Icons\\INV_Misc_QuestionMark")
+  panel.title:SetText("|cff33ff99FlipFacil|r  -  anunciando " .. name)
 
   -- 1: o mercado agora
   local parts = { "Menor de outro vendedor: " .. (other and Money(other) or (GRAY .. "ninguem" .. END)) }
@@ -275,15 +298,19 @@ local function Update()
   if npc then parts[#parts + 1] = "NPC paga: " .. Money(npc) end
   SetLine(1, table.concat(parts, GRAY .. "   |   " .. END))
 
-  -- 2: quanto te custou, a partir de quanto da lucro e o minimo pra margem
+  -- 2: quanto te custou, a partir de quanto da lucro, o minimo pra margem
+  -- e o deposito (no fim: e o que menos importa, volta se vender)
+  local dep, depH = Deposit(sf, id, loc, commodity, qty)
+  local depText = dep and (GRAY .. "   |   deposito" .. (depH and (" " .. depH .. "h") or "") .. ": " .. END
+    .. Money(dep) .. GRAY .. " (volta se vender)" .. END) or ""
   if cost then
     local src = (how == "extrato" and ("extrato" .. (haveQ and (", " .. haveQ .. " un") or "")))
       or (how == "compras" and "Minhas compras") or "custo de fazer hoje"
     SetLine(2, "Seu custo: " .. Money(cost) .. GRAY .. " (" .. src .. ")" .. END
-      .. "   ->   lucro acima de " .. Money(math.ceil(cost / (1 - fee)))
-      .. GRAY .. "   |   " .. END .. "margem " .. FmtQty(margin) .. "%: " .. Money(minSell))
+      .. "   ->   lucro acima de " .. Money(ProfitFloor(cost))
+      .. GRAY .. "   |   " .. END .. "margem " .. FmtQty(margin) .. "%: " .. Money(minSell) .. depText)
   else
-    SetLine(2, GRAY .. "Seu custo: nao sei (nao esta no extrato nem em Minhas compras)" .. END)
+    SetLine(2, GRAY .. "Seu custo: nao sei (nao esta no extrato nem em Minhas compras)" .. END .. depText)
   end
 
   -- 3: o preco digitado (por unidade): quanto chega sem a taxa e o lucro.
@@ -328,6 +355,8 @@ local function Update()
   if de and price and price > 0 and de > price * (1 - fee) then
     hints[#hints + 1] = "|cffffaa00desencantar rende mais: ~" .. Money(de) .. "|r"
   end
+  hints[#hints + 1] = EssenceHint(id, (price and price > 0) and price or other)
+  if commodity then hints[#hints + 1] = LotHint(id, qty) end
   SetLine(5, table.concat(hints, GRAY .. "   |   " .. END))
 
   if suggest then
@@ -337,7 +366,7 @@ local function Update()
   else
     useBtn:Hide()
   end
-  PlacePanel()
+  PlaceUnderAH(panel)
   panel:Show()
 end
 
@@ -358,26 +387,11 @@ local function QueueUpdate()
 end
 
 local function CreatePanel()
-  local AH = AuctionHouseFrame
-  local ok, p = pcall(CreateFrame, "Frame", "FlipFacilSellHelper", AH, "BackdropTemplate")
-  if not ok then p = CreateFrame("Frame", "FlipFacilSellHelper", AH) end
+  local p = CreateAHPanel("FlipFacilSellHelper", NUM_LINES)
   panel = p
-  p:Hide()
-  p:SetHeight(109)
-  p:SetPoint("TOPLEFT", AH, "BOTTOMLEFT", 0, -TAB_GAP) -- PlacePanel acerta embaixo das abas
-  p:SetPoint("TOPRIGHT", AH, "BOTTOMRIGHT", 0, -TAB_GAP)
-  p:SetClampedToScreen(true)
-  p:EnableMouse(true)
-  Theme.StylePanel(p)
-  icon = p:CreateTexture(nil, "ARTWORK")
-  icon:SetSize(16, 16)
-  icon:SetPoint("TOPLEFT", 10, -9)
-  title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-  title:SetPoint("LEFT", icon, "RIGHT", 6, 0)
 
   -- fechar = desligar (o /ff venda liga de novo)
-  local close = Theme.CloseButton(p)
-  close:SetPoint("TOPRIGHT", -5, -5)
+  local close = p.close
   Theme.SimpleTip(close, "Desligar a ajuda", "Esconde este painel ate voce usar /ff venda de novo.")
   close:SetScript("OnClick", function()
     DB.ui.sellHelpOff = true
@@ -404,15 +418,6 @@ local function CreatePanel()
     GameTooltip:Show()
   end)
   useBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
-  for i = 1, 5 do
-    local fs = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint("TOPLEFT", 10, -30 - (i - 1) * 15)
-    fs:SetPoint("RIGHT", p, "RIGHT", -10, 0)
-    fs:SetJustifyH("LEFT")
-    if fs.SetWordWrap then fs:SetWordWrap(false) end
-    lines[i] = fs
-  end
 end
 
 -- liga os ganchos quando a tela do leilao existe (ela so carrega quando

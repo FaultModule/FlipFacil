@@ -439,6 +439,9 @@ local function CreateLeveler()
     local p = MyProf(LevProf())
     if p then ReadProfession(p, false) end
   end)
+  Theme.SimpleTip(levReadBtn, "Ler a profissao",
+    "Abre a janela da profissao pra o addon ler as receitas que voce tem (com os materiais da versao do "
+    .. "Forever). Receita nao lida entra na conta pelo catalogo do Classic, que pode estar diferente.")
 
   local function FooterLine(y)
     local fs = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")

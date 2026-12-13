@@ -120,6 +120,38 @@ local function SalesRate(id)
   return s.sold / s.hours, s.hours, s.n
 end
 
+-- giro com pelo menos 1 h observada (menos que isso e chute): por hora
+local function TrustedRate(id)
+  local rate, hours = SalesRate(id)
+  if rate and rate > 0 and (hours or 0) >= 1 then return rate end
+end
+
+-- quantos dias o leilao leva pra absorver qty unidades mais as que voce ja
+-- tem (bolsas e banco), pelo giro medido: dias, vendas por dia, quantas tem.
+-- nil sem giro confiavel
+local GetCount = (C_Item and C_Item.GetItemCount) or GetItemCount
+local function DaysToSell(id, qty)
+  local rate = TrustedRate(id)
+  if not rate then return nil end
+  local have = 0
+  if GetCount then
+    local ok, n = pcall(GetCount, id, true)
+    have = (ok and tonumber(n)) or 0
+  end
+  local perDay = rate * 24
+  return (have + (qty or 0)) / perDay, perDay, have
+end
+
+-- lote pra anunciar de uma vez: o que o giro vende em LOT_HOURS. Anunciar
+-- muito mais que isso so faz voce baixar o preco pra brigar com voce mesmo
+-- (e quem vende depois cobre o seu). lote, vendas por dia; nil sem giro
+local LOT_HOURS = 12
+local function SuggestedLot(id)
+  local rate = TrustedRate(id)
+  if not rate then return nil end
+  return math.max(1, math.ceil(rate * LOT_HOURS)), rate * 24
+end
+
 -- "35/h", "4.5/h", "12/dia"; cinza com "~" enquanto tem menos de 1 h observada
 local function SalesText(rate, hours)
   if not rate then return "" end
@@ -155,5 +187,8 @@ NS.ItemBook = ItemBook
 NS.Tracked = Tracked
 NS.RecordDepth = RecordDepth
 NS.SalesRate = SalesRate
+NS.DaysToSell = DaysToSell
+NS.SuggestedLot = SuggestedLot
+NS.LOT_HOURS = LOT_HOURS
 NS.SalesText = SalesText
 NS.AddSalesLine = AddSalesLine

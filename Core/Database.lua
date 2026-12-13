@@ -20,6 +20,9 @@ local UI_TABLES = {
   "ledger", -- janela Extrato: period, view
 }
 
+-- taxa do leilao da faccao no Forever (o neutro cobra 15%: /ff taxa 15)
+local DEFAULT_FEE = 5
+
 -- receita lida que usa o proprio produto (versao antiga lia; ex.: The
 -- Mortar: Reloaded no lugar do Goblin Mortar): sai
 local function DropSelfRecipes(db)
@@ -42,7 +45,7 @@ local function InitDB()
     db.favs = {}
     for _, id in ipairs(DEFAULT_FAVS) do db.favs[id] = true end
   end
-  db.fee = db.fee or 0
+  db.fee = db.fee or DEFAULT_FEE
   db.margin = db.margin or 15
   db.ui = db.ui or {}
   for _, key in ipairs(UI_TABLES) do db.ui[key] = db.ui[key] or {} end

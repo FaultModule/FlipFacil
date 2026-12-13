@@ -41,6 +41,20 @@ local function Fee()
   return (DB and DB.fee or 0) / 100
 end
 
+-- "compre ate": o maximo a pagar por unidade pra bater a margem, dado o
+-- que volta por unidade ja sem a taxa. A unica conta de "compre ate" do
+-- addon (tecido, receita, revenda, desencanto, essencia)
+local function MaxBuy(net)
+  return net / (1 + (DB and DB.margin or 15) / 100)
+end
+
+-- "lucro acima de": o menor preco de venda que paga o custo depois da taxa
+local function ProfitFloor(unitCost)
+  local keep = 1 - Fee()
+  if keep <= 0 then return nil end
+  return math.ceil(unitCost / keep)
+end
+
 local function ItemName(id)
   local n
   if C_Item and C_Item.GetItemNameByID then n = C_Item.GetItemNameByID(id) end
@@ -85,6 +99,8 @@ NS.GetIcon = GetIcon
 NS.Money = Money
 NS.MoneyPlain = MoneyPlain
 NS.Fee = Fee
+NS.MaxBuy = MaxBuy
+NS.ProfitFloor = ProfitFloor
 NS.ItemName = ItemName
 NS.Ago = Ago
 NS.Pct = Pct

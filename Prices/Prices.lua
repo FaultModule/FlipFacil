@@ -3,6 +3,7 @@ local ADDON_NAME, NS = ...
 local DB
 NS.OnDBReady(function(db) DB = db end)
 local NAMES, STALE, Fee, ItemName, Money = NS.NAMES, NS.STALE, NS.Fee, NS.ItemName, NS.Money
+local MaxBuy = NS.MaxBuy
 
 -- retorna preco, antigo(bool), quando foi visto (timestamp)
 local function Price(id)
@@ -34,6 +35,8 @@ end
 local SavePrice, Market
 
 local HIST_CAP = 5000
+local HIST_TRIM = 500 -- corta em lote: tirar 1 do comeco a cada preco novo
+                      -- move a lista inteira (travava na pesquisa)
 local MARKET_DAYS = 7
 local MARKET_GAP = 30 * 60
 local pruned = false
@@ -87,8 +90,13 @@ function SavePrice(id, price)
   local n = ItemName(id)
   if n then DB.byName[n] = { p = price, t = now } end
 
-  DB.history[#DB.history + 1] = { id = id, n = n, p = price, t = now }
-  if #DB.history > HIST_CAP then table.remove(DB.history, 1) end
+  local h = DB.history
+  h[#h + 1] = { id = id, n = n, p = price, t = now }
+  if #h > HIST_CAP + HIST_TRIM then
+    local keep = {}
+    for i = #h - HIST_CAP + 1, #h do keep[#keep + 1] = h[i] end
+    DB.history = keep
+  end
   if DB.market then Observe(id, price, now) end
 end
 
@@ -126,7 +134,7 @@ function Market(id)
     local pct = profit / cur * 100
     local margin = DB.margin or 15
     if k >= 2 and not stale and pct >= margin then
-      mk.flip = { profit = profit, pct = pct, upTo = net / (1 + margin / 100) }
+      mk.flip = { profit = profit, pct = pct, upTo = MaxBuy(net) }
     end
     if math.abs(mk.diff) >= 0.005 then
       cmp = string.format(mk.diff < 0 and "|cff00ff00agora %.0f%% abaixo|r  " or "|cffffaa00agora %.0f%% acima|r  ",

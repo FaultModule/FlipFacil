@@ -10,7 +10,8 @@ local RefreshSellHelper, RefreshWindow = NS.RefreshSellHelper, NS.RefreshWindow
 local RegisterPurchase, ResetWindowPosition = NS.RegisterPurchase, NS.ResetWindowPosition
 local Say, ShowExportWindow = NS.Say, NS.ShowExportWindow
 local ShowPicker, ShowWindow, StartScan = NS.ShowPicker, NS.ShowWindow, NS.StartScan
-local TargetSell, ToggleFav, ToggleLedger = NS.TargetSell, NS.ToggleFav, NS.ToggleLedger
+local TargetSell, ToggleBuyHelper = NS.TargetSell, NS.ToggleBuyHelper
+local ToggleFav, ToggleLedger = NS.ToggleFav, NS.ToggleLedger
 local ToggleLeveler, TogglePicker, ToggleWindow = NS.ToggleLeveler, NS.TogglePicker, NS.ToggleWindow
 local UpdateMinimapButton = NS.UpdateMinimapButton
 
@@ -123,12 +124,15 @@ local function Help()
   Say("  /ff reset  - volta a janela para o canto direito")
   Say("  /ff minimapa  - mostra/esconde o botao no minimapa")
   Say("  /ff venda  - liga/desliga a ajuda na aba Vender do leilao (custo, minimo, preco sugerido)")
+  Say("  /ff compra  - liga/desliga a ajuda na aba Comprar do leilao (preco maximo, dias pra vender)")
   Say("  /ff limpar  - apaga os precos guardados, as medias de 7 dias e as medicoes de vendas (giro)")
   Say("  /ff limparlog  - apaga o historico de pesquisas")
   Say("  /ff comprei [item] preco [qtd]  - registra o preco que voce pagou")
   Say("  /ff vendi [item]  - remove o registro de compra desse item")
   Say("  /ff limparcompras  - apaga todos os registros de compra")
 end
+
+local PCT_MAX = 100 -- taxa e margem: abaixo disso
 
 SLASH_FLIPFACIL1 = "/ff"
 SLASH_FLIPFACIL2 = "/flipfacil"
@@ -189,10 +193,18 @@ SlashCmdList.FLIPFACIL = function(msg)
     for _, line in ipairs(BuildReport()) do Say(line) end
   elseif cmd == "log" then
     ShowExportWindow()
-  elseif cmd == "taxa" and tonumber(arg) then
-    DB.fee = tonumber(arg) Say("taxa do leilao agora e " .. DB.fee .. "%") RefreshWindow()
-  elseif cmd == "margem" and tonumber(arg) then
-    DB.margin = tonumber(arg) Say("margem minima agora e " .. DB.margin .. "%")
+  elseif cmd == "taxa" or cmd == "margem" then
+    -- mesmo limite das caixas da janela: 0 a 99 (taxa de 100% zera a venda
+    -- e quebra as contas)
+    local v = tonumber(((arg or ""):gsub(",", ".")))
+    if not v or v < 0 or v >= PCT_MAX then
+      Say("uso: /ff " .. cmd .. " N  (N de 0 a " .. (PCT_MAX - 1) .. ")")
+    else
+      if cmd == "taxa" then DB.fee = v else DB.margin = v end
+      Say((cmd == "taxa" and "taxa do leilao" or "margem minima") .. " agora e " .. v .. "%")
+      RefreshAll()
+      RefreshSellHelper()
+    end
   elseif cmd == "reset" then
     ResetWindowPosition()
   elseif cmd == "limpar" then
@@ -205,6 +217,9 @@ SlashCmdList.FLIPFACIL = function(msg)
     Say(DB.ui.sellHelpOff and "ajuda na hora de anunciar desligada (/ff venda liga de novo)."
       or "ajuda na hora de anunciar ligada: aparece embaixo do leilao, na aba Vender, com um item.")
     RefreshSellHelper()
+  elseif cmd == "compra" then
+    Say(ToggleBuyHelper() and "ajuda na hora de comprar ligada: aparece embaixo do leilao, com um item aberto "
+      .. "na aba Comprar." or "ajuda na hora de comprar desligada (/ff compra liga de novo).")
   elseif cmd == "limparlog" then
     DB.history = {} Say("historico de pesquisas apagado.")
   elseif cmd == "comprei" then

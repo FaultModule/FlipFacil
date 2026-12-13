@@ -16,7 +16,7 @@ pesquisa automática do próprio addon), e guarda isso entre sessões.
 ## Funcionalidades
 
 1. **Tooltip de desencanto** — ao passar o mouse num item verde/azul de
-   armadura ou arma, mostra (num bloco com o título "FlipFacil"):
+   armadura ou arma (menos varinha: neste servidor ela não desencanta), mostra (num bloco com o título "FlipFacil"):
    - preço mínimo visto no leilão para aquele item, com a idade do preço
      (`20s (ha 5 min)`);
    - valor médio estimado de desencanto (baseado no ilvl do item);
@@ -43,6 +43,15 @@ pesquisa automática do próprio addon), e guarda isso entre sessões.
    - **ESSÊNCIAS**: arbitragem entre Lesser e Greater (comprar uma forma e
      vender na outra);
    - **TECIDOS -> BOLT**: tecido cru em Bolt (Tailoring);
+   - **COMPRAR PRA DESENCANTAR**: equipamento verde ou azul visto no
+     leilão nas últimas 24 h cujo preço está abaixo do valor do desencanto
+     com a sua margem (até 15 itens, maior % primeiro). A coluna da direita
+     mostra o **"compre até"** (o número que serve na hora de comprar) com o
+     % na cor do lucro; o preço de agora fica ao lado do nome. O lucro em
+     ouro fica só no tooltip, marcado como estimativa: o desencanto é uma
+     média e só vale em quantidade. O addon
+     só conhece o preço do que você já viu: navegue pelas categorias de
+     armadura e arma no leilão;
    - **MINHAS COMPRAS**: o que você pagou e a venda mínima;
    - **PÓS**: preço atual dos 5 pós de encantamento;
    - **OUTROS**: itens favoritados que não têm receita conhecida (só o
@@ -69,7 +78,9 @@ pesquisa automática do próprio addon), e guarda isso entre sessões.
    **Pesquisar favoritos**, **Receitas** e **?** (ajuda rápida). Embaixo
    deles, a barra de status mostra o progresso da pesquisa e, parada,
    "Última pesquisa: há X min". No rodapé dá pra **editar a taxa do leilão
-   e a margem** direto (digita e Enter), sem comando.
+   e a margem** direto (digita e Enter), sem comando. Com a taxa em 0, o
+   rótulo fica vermelho ("zerada!"): todo lucro apareceria maior do que é.
+   Banco novo começa com taxa de 5% (leilão da facção).
 
 3. **Receitas favoritas de todas as profissões** (`/ff receitas` ou botão
    **Receitas**):
@@ -319,13 +330,17 @@ Mortar`) não entra, porque não faz item novo pra vender.
       quantos minutos chega. Com o leilão aberto, o addon lê a aba
       **Leilões** (as linhas "Sold") e pega a quantidade e o valor exatos —
       inclusive de venda que aconteceu com você offline. Sem isso, commodity
-      conta como se o lote todo tivesse vendido (`vendeu ~N`);
+      conta como se o lote todo tivesse vendido (`vendeu ~N`), mas os avisos
+      do mesmo anúncio, somados com as vendas exatas dele, nunca passam do
+      tamanho do lote;
     - **vendeu** — quando você pega o dinheiro no correio: valor exato da
       nota do leilão (preço de venda menos a taxa, com o comprador). Fica no
-      lugar do "a receber", na hora em que achou comprador. A carta só paga
-      o "a receber" certo: do mesmo item, com o valor batendo e que já podia
-      ter chegado (venda de 1h atrás ou mais). Carta de venda que o addon não
-      viu entra direto;
+      lugar do "a receber", na hora em que achou comprador. Cada comprador de
+      um commodity gera um aviso de venda, mas o jogo junta as vendas numa
+      carta só: a carta fecha **todos** os "a receber" que ela paga (do mesmo
+      item e preço, que já podiam ter chegado — venda de 1h atrás ou mais —,
+      do mais antigo pro mais novo, até somar a quantidade e o valor dela).
+      Carta de venda que o addon não viu entra direto;
     - **depósito perdido** — anúncio que expirou ou foi cancelado. Quando o
       anúncio **vende**, o jogo também avisa que ele saiu da lista; o addon
       espera 3 segundos e, se veio o aviso de venda, não conta perda (o
@@ -340,7 +355,18 @@ Mortar`) não entra, porque não faz item novo pra vender.
       aparece mais sozinho com 0c. Se você vende mais de um item do que
       comprou/fez e os materiais da receita dele foram comprados (e nenhum
       craft visto vai usá-los), o addon supõe que você fabricou (`fez ~N`,
-      "estimado" no tooltip) — cobre o que foi fabricado antes desta versão.
+      "estimado" no tooltip) — cobre o que foi fabricado antes desta versão;
+    - **desencantou** — você desencantou um item (o addon junta o feitiço
+      Disenchant com o item clicado na bolsa e com o que veio na janela de
+      saque). Também não mexe no dinheiro: o **custo do item passa pro que
+      saiu dele**, dividido pelo preço de cada um no leilão. Ex.: comprou
+      108 luvas e desencantou → as luvas saem do estoque e o Strange Dust
+      (e a essência, se veio) fica com o custo delas; no "por item" o lucro
+      aparece no pó, com a linha "usou 108 Embossed Leather Gloves"
+      embaixo. Desencantos do mesmo item com menos de 5 min entre um e
+      outro viram uma linha só, mesmo com avisos de venda ou outros itens no
+      meio. A linha só fecha se você comprar, fabricar ou vender o próprio
+      item (o extrato conta em ordem de tempo).
 
     A quantidade vendida vem da nota do correio; em commodity ela vem 0
     neste cliente, então o addon usa a aba Leilões, o assunto da carta ou
@@ -423,12 +449,19 @@ Mortar`) não entra, porque não faz item novo pra vender.
       com o preço pago e há quanto tempo, nas mesmas cores. A linha de
       cima usa o custo médio do que sobrou; esta mostra se você ganha ou
       perde em relação ao que pagou da última vez;
+    - o **depósito** do anúncio na duração escolhida (12h, 24h ou 48h), no
+      fim da linha do custo — ele volta se vender e só se perde se
+      expirar ou você cancelar;
     - avisos: o NPC paga mais que o leilão (venda pro vendedor), tem
       anúncio abaixo do que o NPC paga (comprar e vender pro vendedor dá
       lucro), menor anúncio abaixo do seu custo (vender agora dá prejuízo:
       talvez valha esperar), preço acima do menor anúncio (só vende depois
       dos mais baratos), preço bem abaixo da média, equipamento que rende
-      mais desencantado;
+      mais desencantado, **essência que rende mais na outra forma** (3
+      Lesser valem mais que 1 Greater, ou o contrário: junte ou quebre
+      antes) e **lote grande demais pro giro** (anunciar de uma vez mais do
+      que o leilão compra em 12 h só derruba o preço: o aviso diz quantas
+      vendem por dia e até quantas anunciar por vez);
     - botão **Usar X**: põe o preço sugerido na tela de venda — logo abaixo
       do menor anúncio de outro vendedor (1c abaixo, ou 1s quando o leilão
       não mostra o cobre), igual ao seu anúncio se ele já é o mais barato,
@@ -440,6 +473,36 @@ Mortar`) não entra, porque não faz item novo pra vender.
       do que o NPC paga**. O anúncio você ainda confirma no botão do leilão.
 
     O X do painel desliga a ajuda; `/ff venda` liga e desliga.
+
+14. **Ajuda na hora de comprar** — na aba **Comprar** do leilão, com um
+    item aberto (a tela de compra de um commodity ou a lista de anúncios
+    de um item), aparece um painel embaixo da janela do leilão com:
+    - **até quanto pagar** por unidade, pelo que você vai fazer com o item
+      — revender pela média de 7 dias, virar Bolt (tecido), desencantar,
+      juntar/quebrar essência —, o melhor uso primeiro (em verde) e os
+      outros depois. O máximo é o que volta por unidade, já sem a taxa,
+      dividido por 1 + margem: comprando até ele, o lucro bate a margem;
+    - **commodity**: quanto custa a quantidade escolhida — média por
+      unidade e o anúncio mais caro que ela pega — em **vermelho
+      ("PASSOU do máximo")** quando a compra chega em anúncio acima do
+      máximo, e quantas unidades estão à venda até o máximo ("N+" enquanto
+      o leilão ainda não mandou a lista inteira). O botão
+      **Qtd até o máximo: N** põe essa quantidade na tela de compra (você
+      ainda confirma no botão do leilão). É o que evita ir subindo o preço
+      enquanto compra lote atrás de lote;
+    - **item**: o anúncio mais barato (vermelho acima do máximo) e quantos
+      anúncios estão até o máximo;
+    - **quantos dias pra vender** o que você já tem (bolsas e banco) mais
+      o que vai comprar, pelo giro medido — em laranja acima de 3 dias
+      ("muito pra esse mercado");
+    - **sua última compra e venda** do item, e um aviso laranja quando você
+      vendeu o item nas últimas 24 h por menos do que vai pagar agora
+      (recomprando mais caro do que vendeu).
+
+    Seus próprios anúncios não entram nas contas. O X do painel desliga a
+    ajuda; `/ff compra` liga e desliga. O tooltip de qualquer item também
+    mostra "Você vendeu há X por Y" quando você vendeu o item nas últimas
+    24 h.
 
 ## Comandos
 
@@ -458,11 +521,12 @@ Mortar`) não entra, porque não faz item novo pra vender.
 | `/ff limparreceitas`                      | apaga as receitas importadas/manuais (os favoritos ficam; reabra a profissão pra reimportar)                                                               |
 | `/ff chat`                                | manda o relatório no chat                                                                                                                                  |
 | `/ff log`                                 | abre o histórico de preços em CSV, pronto para copiar                                                                                                      |
-| `/ff taxa N`                              | define a taxa do leilão (%) usada nos cálculos                                                                                                             |
-| `/ff margem N`                            | define o lucro mínimo (%) usado no "compre até" do tooltip                                                                                                 |
+| `/ff taxa N`                              | define a taxa do leilão (%) usada nos cálculos (0 a 99)                                                                                                    |
+| `/ff margem N`                            | define o lucro mínimo (%) usado em todo "compre até" (0 a 99)                                                                                              |
 | `/ff reset`                               | volta a janela para a posição padrão (canto direito)                                                                                                       |
 | `/ff minimapa`                            | mostra/esconde o botão no minimapa (clique: janela; direito: receitas; arraste pra mover)                                                                  |
 | `/ff venda`                               | liga/desliga a ajuda na hora de anunciar (painel embaixo do leilão, na aba Vender)                                                                         |
+| `/ff compra`                              | liga/desliga a ajuda na hora de comprar (painel embaixo do leilão, na aba Comprar: preço máximo, dias pra vender)                                          |
 | `/ff limpar`                              | apaga os preços atuais guardados, as médias de 7 dias e as medições de giro (vendas/h)                                                                     |
 | `/ff limparlog`                           | apaga o histórico de pesquisas (`/ff log`), sem mexer nos preços atuais                                                                                    |
 | `/ff comprei [item] preco [qtd]`          | registra o preço pago (shift-clique o item junto com o comando)                                                                                            |
@@ -586,23 +650,23 @@ WoW a cada `/reload` ou logout.
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `prices`     | `{ [itemID] = { p = preco, t = timestamp } }` — preço atual por item                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `byName`     | mesmo formato, indexado pelo nome do item (reserva)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `history`    | lista de `{ id, n, p, t }`, um registro por preço novo encontrado, limitada a 5000 entradas                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `history`    | lista de `{ id, n, p, t }`, um registro por preço novo encontrado, limitada a 5000 entradas (corta em lotes de 500: pode chegar a 5500)                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `purchases`  | `{ [itemID] = { unit = custo medio, qty, t, n = nome } }` — o que você registrou com `/ff comprei`                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `recipes`    | `{ [itemID do produto] = { prof, out, n, made, mats = { { id, n, q } }, spell, learned, src, t } }` — receitas importadas do jogo (`src = "jogo"`) ou criadas com `/ff receita` (`src = "manual"`). A segunda receita lida que faz o mesmo item fica em `[-feitiço]`, com `key = -feitiço`                                                                                                                                                                                                                                          |
 | `spells`     | `{ [recipeID] = { prof, rname, spell, mats, made, diff } }` — receitas que não fazem item (encantamentos), usadas só na janela Upar                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `favs`       | `{ [itemID do produto] = true }` — receitas favoritas. A segunda receita de um mesmo item, que só está no catálogo (ex.: `Transmute: Iron to Gold`, que faz `Gold Bar`), usa a chave `-feitiço` (ex.: `[-11479] = true`)                                                                                                                                                                                                                                                                                                            |
 | `watch`      | `{ [itemID] = nome }` — itens só com o preço acompanhado (seção OUTROS): itens de coleta marcados na janela Receitas ou com `/ff fav`, e itens sem receita conhecida                                                                                                                                                                                                                                                                                                                                                                |
 | `vendor`     | `{ [itemID] = preco unitario }` — preço visto em vendedor (NPC)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `ledger`     | extrato: lista de `{ t, k, id, n, q, v, ... }` com `k` = `compra`, `venda` (com `bid`, `cut`, `dep`, `who` da nota do leilão; `t` = hora em que achou comprador, `took` = hora em que pegou o dinheiro), `receber` (`auction`, `mailAt`; da aba Leilões: `row`, `q`, `gross`; só do aviso: `unit`, `upTo` ou `buyout`), `deposito` ou `fez` (fabricou/converteu: `spell`, `made`, `crafts`, `mats = { { id, n, per } }`, sem valor). `pre = true` = venda de anúncio de antes do extrato começar (não conta no saldo); últimas 3000 |
+| `ledger`     | extrato: lista de `{ t, k, id, n, q, v, ... }` com `k` = `compra`, `venda` (com `bid`, `cut`, `dep`, `who` da nota do leilão; `t` = hora em que achou comprador, `took` = hora em que pegou o dinheiro), `receber` (`auction`, `mailAt`; da aba Leilões: `row`, `q`, `gross`; só do aviso: `unit`, `upTo` ou `buyout`), `deposito`, `fez` (fabricou/converteu: `spell`, `made`, `crafts`, `mats = { { id, n, per } }`, sem valor) ou `desenc` (desencantou `q` unidades do item `id`: `out = { { id, n, q } }` o que saiu, `tl` = último desencanto da linha, sem valor). `pre = true` = venda de anúncio de antes do extrato começar (não conta no saldo); últimas 3000 |
 | `ledgerFrom` | quando o extrato começou (primeiro movimento ou último `/ff limparextrato`)                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `auctions`   | `{ [auctionID] = { id, n, q, unit ou buyout, dep, t } }` — seus anúncios, pra saber o que vendeu quando o jogo avisa (o aviso só traz o número do anúncio); some depois de 3 dias                                                                                                                                                                                                                                                                                                                                                   |
-| `ui`         | preferências de interface: `collapsed` (seções escondidas), `picker` (filtros da janela Receitas: `prof`, `show`, `sort`), `level` (janela Upar: `prof`, `from`, `to`), `ledger` (Extrato: `period`, `view`), `minimapAngle`, `minimapHide`, `sellHelpOff` (ajuda na hora de anunciar desligada)                                                                                                                                                                                                                                    |
+| `ui`         | preferências de interface: `collapsed` (seções escondidas), `picker` (filtros da janela Receitas: `prof`, `show`, `sort`), `level` (janela Upar: `prof`, `from`, `to`), `ledger` (Extrato: `period`, `view`), `minimapAngle`, `minimapHide`, `sellHelpOff` (ajuda na hora de anunciar desligada), `buyHelpOff` (ajuda na hora de comprar desligada)                                                                                                                                                                                                                                    |
 | `lastScan`   | quando terminou a última pesquisa completa/de favoritos (status "Última pesquisa: há X")                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `depth`      | `{ [itemID] = { t, lv = { { preco, qtd }, ... } } }` — última "foto" das listagens mais baratas de cada item acompanhado                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `market`     | `{ [itemID] = { days = { [dia] = { s = soma, n = observações } }, t, v, d } }` — resumo por dia dos últimos 7 dias, pra média de mercado (dia = dias desde 1970, em UTC); `t`, `v` e `d` = começo, valor e dia da observação atual (buscas a menos de 30 min contam como uma só)                                                                                                                                                                                                                                                    |
 | `sales`      | `{ [itemID] = { sold, hours, n, t } }` — giro acumulado: unidades vendidas estimadas, horas observadas (com peso no tempo), medições e a última                                                                                                                                                                                                                                                                                                                                                                                     |
 | `profRead`   | `{ [profissão] = { t, n, skill } }` — profissões já lidas pelo addon (quando, quantas receitas com item e seu nível na hora), pra faixa "Suas profissões", o aviso de login e o nível da janela Upar                                                                                                                                                                                                                                                                                                                                |
-| `fee`        | taxa do leilão em %                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `fee`        | taxa do leilão em % (banco novo: 5)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `margin`     | margem mínima em % usada no "compre até"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `pos`        | posição salva da janela                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `shown`      | se a janela deve abrir automaticamente no login                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -735,17 +799,18 @@ Todos dividem a tabela `NS`, que o WoW passa pra cada arquivo do addon
 | `Data/Items.lua` | IDs e nomes (`ID`, `NAMES`, `ESSENCES`, `DUSTS`, `BOLTS`), `PRESETS` (receitas sem o catálogo), `DEFAULT_FAVS`, tabela de desencanto (`DE`, `ESS_PAIR`) |
 | `Catalogo.lua` | só dado, gerado por script (não edite a mão): receitas do Classic, itens de coleta, preços aproximados de NPC e nomes, em `NS.catalog` |
 | `Data/Catalog.lua` | `Catalog()` monta as tabelas do catálogo na primeira vez que alguém precisa |
-| `Core/Util.lua` | `GetInfo`, `GetIcon`, `ItemName`, `Money`, `Fee`, `Ago`, `Pct`, `Color`, `FmtQty`, `After` (timer) |
+| `Core/Util.lua` | `GetInfo`, `GetIcon`, `ItemName`, `Money`, `Fee`, `MaxBuy` (o único "compre até": volta por unidade / (1 + margem)), `ProfitFloor` ("lucro acima de"), `Ago`, `Pct`, `Color`, `FmtQty`, `After` (timer) |
 | `Core/Database.lua` | `InitDB`: valores padrão do `FlipFacilDB` e limpeza de dados antigos |
 | `Prices/Prices.lua` | `Price`, `PriceByName`, `SavePrice` (com histórico) e `Market` (média de 7 dias, `Observe`, `PruneMarket`) |
 | `Recipes/Recipes.lua` | `GetRecipe`, `FavKey`, `AltView`, `AllRecipes`, `RecipesUsing`, `NameOf`, `NpcPrice`, `ToggleFav` |
 | `Recipes/RecipeCost.lua` | `MatCost` (conta em cadeia: `BuyCost`, `ChainCost`, `Makers`, `CanMake`), `ChainNames`, `OutPrice`, `RecipeProfit` |
 | `Recipes/Professions.lua` | `MyProfessions`, `ProfCounts`, `ProfRead`, `ReadProfession` |
-| `Market/Sales.lua` | giro: `CommodityBook`, `ItemBook`, `RecordDepth`, `EatenFromBottom`, `SalesRate`, `SalesText` |
+| `Market/Sales.lua` | giro: `CommodityBook`, `ItemBook`, `RecordDepth`, `EatenFromBottom`, `SalesRate`, `SalesText`, `DaysToSell` (dias pra vender o estoque), `SuggestedLot` (lote que vende em 12 h) |
 | `Trading/Purchases.lua` | Minhas compras: `RegisterPurchase`, `TargetSell`, `ParseBuyArgs`, `LastBuy` (preço da última compra) |
-| `Trading/Disenchant.lua` | `DisenchantValue` |
-| `Ledger/Ledger.lua` | extrato, registro: `LedgerAdd`; anúncios (hooks em `PostCommodity`/`PostItem`), aviso de venda, compra de item (`PlaceBid`), depósito perdido (`AuctionLost`), aba Leilões (`RequestOwned`, `SyncOwned`, `SoldRow`), correio (`RefreshMailCache`, `MatchPending`, `OnTakeMail`), fabricação (`RecipeForSpell`, `CheckEssences`, `AddCraft`), `Prune` |
-| `Ledger/LedgerStats.lua` | extrato, contas: `Totals` (por item, com estoque, vendas a caminho e custo passado do material pro produto), `PendInfo`, `StockCost` |
+| `Trading/Disenchant.lua` | `CanDisenchant` (equipamento verde/azul, menos varinha), `DisenchantValue`, `DisenchantDeals` (itens do leilão que valem mais desencantados) |
+| `Trading/BuyLimits.lua` | preço máximo de compra por uso: `BuyLimits` (revender, Bolt, desencantar, essência) |
+| `Ledger/Ledger.lua` | extrato, registro: `LedgerAdd`; anúncios (hooks em `PostCommodity`/`PostItem`), aviso de venda, compra de item (`PlaceBid`), depósito perdido (`AuctionLost`), aba Leilões (`RequestOwned`, `SyncOwned`, `SoldRow`), correio (`RefreshMailCache`, `MatchPending`, `OnTakeMail`), fabricação (`RecipeForSpell`, `CheckEssences`, `AddCraft`), desencanto (`DisenchantSource`, `LootItems`, `AddDisenchant`), `Prune` |
+| `Ledger/LedgerStats.lua` | extrato, contas: `Totals` (por item, com estoque, vendas a caminho e custo passado do material pro produto e do item desencantado pro que saiu), `PendInfo`, `StockCost`, `LastSale` (última venda do item) |
 | `Report/Report.lua` | `BuildModel` (seções e linhas da janela), `BuildReport` (texto pro chat), `FavRow`, `FlipRow`, `RecipeTipBody`, coluna `% Compra` (`AddBuyPct`) |
 | `Leveler/LevelerData.lua` | Upar: `LEVEL_ROUTES`, `LEVEL_RECIPES`, `LEVEL_NAMES`, `VENDOR_ITEMS` |
 | `Leveler/LevelerPlan.lua` | Upar: `BuildPlan` (passos, compras e sobras), `UnitCost` (fazer x comprar) |
@@ -755,6 +820,7 @@ Todos dividem a tabela `NS`, que o WoW passa pra cada arquivo do addon
 | `Prices/VendorPrices.lua` | `SaveVendorPrices` |
 | `Recipes/ProfessionImport.lua` | lê as receitas da profissão aberta (`SchematicOf`, `ImportOpenProfession`, `QueueImport`), confere o catálogo com o jogo (`CheckCatalog`) e avisa profissão não lida |
 | `UI/Theme.lua` | visual comum das janelas: `CreateWindow` (fundo, barra de título, fechar), `Button` (`primary` = ação principal), `CloseButton`, `SimpleTip`, listas (`AddInset`, `AddStripe`/`SetStripe`, `AddHover`), cabeçalhos (`StyleSection`, `SectionHeader`), `StylePanel`, `StyleStatusBar`, `Separator` |
+| `UI/AHPanel.lua` | painel embaixo do leilão (base das ajudas na compra e na venda): `CreateAHPanel`, `PlaceUnderAH` (encosta embaixo das abas) |
 | `UI/Tooltip.lua` | linhas no tooltip dos itens (`AddLines`, `OnTooltip`) |
 | `UI/MainWindow.lua` | janela principal (`CreateWindow`, `Render`, `RefreshWindow`, `RefreshAll`, `QueueRefresh`, `SetStatus`) |
 | `UI/RecipePicker.lua` | janela Receitas (`CreatePicker`, `RefreshPicker`, `RenderPickerRows`, `TogglePicker`) |
@@ -762,7 +828,8 @@ Todos dividem a tabela `NS`, que o WoW passa pra cada arquivo do addon
 | `UI/LevelerWindow.lua` | janela Upar (`CreateLeveler`, `RefreshLeveler`, `ScanPlan`) |
 | `UI/LedgerWindow.lua` | janela Extrato (`CreateLedger`, `RefreshLedger`, `EntryRow`, `ItemRows`) |
 | `UI/LogExport.lua` | `/ff log` |
-| `UI/SellHelper.lua` | ajuda na hora de anunciar (`Install`, `CurrentSell`, `Competition`, `CostOf`, `Suggest`, `ProfitLine`, `LastBuyLine`, `Update`) |
+| `UI/SellHelper.lua` | ajuda na hora de anunciar (`Install`, `CurrentSell`, `Competition`, `CostOf`, `Suggest`, `ProfitLine`, `LastBuyLine`, `Deposit`, `EssenceHint`, `LotHint`, `Update`) |
+| `UI/BuyHelper.lua` | ajuda na hora de comprar (`CurrentBuy`, `CommodityCost`, `ItemListings`, `LimitsLine`, `StockLine`, `HistoryLine`, `Update`, `ToggleBuyHelper`) |
 | `Core/Commands.lua` | comandos `/ff` |
 | `Core/Events.lua` | eventos gerais -> módulo que cuida de cada um (o Extrato, a ajuda na hora de anunciar e a detecção de compra têm os eventos nos próprios arquivos) |
 

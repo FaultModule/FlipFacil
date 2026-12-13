@@ -45,12 +45,19 @@ local function DayLabel(t)
 end
 
 local KIND = { compra = "comprou", venda = "vendeu", receber = "a receber", deposito = "deposito perdido",
-  fez = "fez" }
+  fez = "fez", desenc = "desencantou" }
 
 -- "10 Copper Bar + 10 Tin Bar" (materiais de um movimento "fez")
 local function MatsText(e)
   local t = {}
   for _, m in ipairs(e.mats or {}) do t[#t + 1] = FmtQty(m.per * (e.crafts or 1)) .. " " .. (m.n or "?") end
+  return table.concat(t, " + ")
+end
+
+-- "20 Strange Dust + 1 Lesser Magic Essence" (o que saiu de um desencanto)
+local function OutText(e)
+  local t = {}
+  for _, o in ipairs(e.out or {}) do t[#t + 1] = FmtQty(o.q or 1) .. " " .. (o.n or "?") end
   return table.concat(t, " + ")
 end
 
@@ -66,6 +73,7 @@ local function EntryRow(e)
   local label = KIND[e.k] or e.k
   if e.k == "venda" and e.who and e.who ~= "" then label = label .. " p/ " .. e.who end
   if e.k == "fez" then label = label .. " (" .. MatsText(e) .. ")" end
+  if e.k == "desenc" then label = label .. " (-> " .. OutText(e) .. ")" end
   if e.k == "receber" then
     local left = (e.mailAt or ((e.t or 0) + MAIL_DELAY)) - time()
     label = label .. (left > 60 and (" (chega em " .. math.ceil(left / 60) .. " min)") or " (ja no correio)")
@@ -78,7 +86,7 @@ local function EntryRow(e)
     row.value = GRAY .. (pv2 and ("(" .. Money(pv2) .. ")") or "-") .. END
   elseif e.k == "receber" then
     row.value = YELLOW .. (pv and ("~+" .. Money(pv)) or "no correio") .. "|r"
-  elseif e.k == "fez" then
+  elseif e.k == "fez" or e.k == "desenc" then
     row.value = GRAY .. "-" .. END -- nao mexe no dinheiro
   else
     row.value = Signed(e.k == "venda" and (e.v or 0) or -(e.v or 0))
@@ -127,6 +135,13 @@ local function EntryRow(e)
       end
       tt:AddLine("Nao mexe no dinheiro: o custo dos materiais que voce comprou passa pro produto "
         .. "(veja 'Ver: por item').", 0.6, 0.6, 0.6, true)
+    elseif e.k == "desenc" then
+      tt:AddDoubleLine("Desencantou:", (e.q or 1) .. "x", 1, 1, 1, 1, 1, 1)
+      for _, o in ipairs(e.out or {}) do
+        tt:AddDoubleLine("  saiu " .. (o.n or "?"), FmtQty(o.q or 1), 0.8, 0.8, 0.8, 1, 1, 1)
+      end
+      tt:AddLine("Nao mexe no dinheiro: o que voce pagou pelo item passa pro que saiu dele, dividido "
+        .. "pelo preco de cada um no leilao (veja 'Ver: por item').", 0.6, 0.6, 0.6, true)
     end
     tt:AddLine(" ")
     tt:AddLine("Clique: ver no leilao  |  Shift+clique: link", 0.2, 1, 0.6)
@@ -141,7 +156,9 @@ local function ItemRows(it, rows)
   local approx = it.pend > 0 or it.pendUnknown
   local parts = {}
   if it.qb > 0 then parts[#parts + 1] = "comprou " .. it.qb end
-  if it.qm > 0 then parts[#parts + 1] = (it.guessed and "fez ~" or "fez ") .. FmtQty(it.qm) end
+  if it.qm > 0 then
+    parts[#parts + 1] = ((it.fromDE and "saiu do desencanto ") or (it.guessed and "fez ~") or "fez ") .. FmtQty(it.qm)
+  end
   if it.qu > 0 then
     local where, n = nil, 0
     for p in pairs(it.usedIn) do where, n = p, n + 1 end

@@ -346,6 +346,97 @@ Mageweave Bag`, que segue favoritada por padrão), que ficam só de
   mais alto. `LastBuy` saiu do relatório pra `Trading/Purchases.lua`, e as
   duas linhas usam a mesma `ProfitLine`.
 
+- **Ajuda na hora de comprar** (`UI/BuyHelper.lua`, `/ff compra`): na aba
+  Comprar do leilão, um painel embaixo da janela mostra até quanto pagar
+  por unidade pelo melhor uso do item (revender pela média de 7 dias,
+  virar Bolt, desencantar, juntar/quebrar essência — `Trading/BuyLimits.lua`),
+  quanto custa a quantidade escolhida (média e o anúncio mais caro, em
+  vermelho quando passa do máximo), quantas unidades estão até o máximo
+  (com o botão **Qtd até o máximo**), em quantos dias o leilão absorve o
+  seu estoque pelo giro (`DaysToSell`) e a sua última compra e venda do
+  item, com aviso de recompra mais cara do que vendeu.
+- **Desencanto no Extrato**: o feitiço Disenchant vira um movimento
+  "desencantou" com o que saiu (pó, essência, fragmento). O custo do item
+  passa pro que saiu, dividido pelo preço de cada um, igual à fabricação.
+  Antes, o item desencantado ficava como estoque parado e o pó aparecia
+  como lucro sem custo; a ajuda na hora de anunciar também passa a saber o
+  custo do pó (`Ledger/Ledger.lua`, `Totals` em `Ledger/LedgerStats.lua`).
+- **Seção COMPRAR PRA DESENCANTAR** na janela principal: equipamento visto
+  no leilão nas últimas 24 h que vale mais desencantado do que custa, com
+  a sua margem (`DisenchantDeals` em `Trading/Disenchant.lua`). As
+  setinhas da seção conferem os itens e o preço dos pós e essências.
+- **Ajuda na hora de anunciar**: mostra o depósito da duração escolhida
+  (volta se vender) e dois avisos novos — essência que rende mais na outra
+  forma (junte 3 Lesser em 1 Greater ou quebre) e lote grande demais pro
+  giro (mais do que o leilão compra em 12 h: `SuggestedLot`). O painel
+  usa o novo `UI/AHPanel.lua`, que também serve à ajuda na hora de
+  comprar.
+- **Tooltip**: "Você vendeu há X por Y" quando você vendeu o item nas
+  últimas 24 h (`LastSale`).
+- **Taxa do leilão**: banco novo começa com 5% (antes 0%), e o rótulo da
+  taxa na janela principal fica vermelho quando ela está em 0.
+- **Depois de atualizar: feche e abra o jogo** (três arquivos novos:
+  `Trading/BuyLimits.lua`, `UI/AHPanel.lua`, `UI/BuyHelper.lua`).
+
+- **Correções da varredura do código:**
+  - **Extrato — uma carta paga vários "a receber".** Cada comprador de um
+    commodity gera um aviso de venda, mas o jogo junta as vendas numa carta
+    só. Antes a carta fechava só um aviso (e muitas vezes nenhum, porque
+    exigia o valor exato de um aviso): os outros ficavam "no correio" por 31
+    dias e o dinheiro contava duas vezes. Agora a carta fecha todos os que
+    ela paga, do mais antigo pro mais novo, até somar a quantidade e o valor
+    (`MatchPending`/`OnTakeMail` em `Ledger/Ledger.lua`).
+  - **Extrato — anúncio vendido em parte não some mais.** O aviso de que o
+    anúncio saiu da lista (que o jogo manda também numa venda) apagava o
+    anúncio guardado; os avisos de venda seguintes do mesmo lote ficavam
+    sem preço e sem quantidade, e a perda do depósito do resto não era
+    registrada (`AuctionLost`).
+  - **Extrato — "a receber" sem quantidade não zera mais o estoque** do
+    item (estragava o custo do que sobrou e o "Seu custo" da venda rápida),
+    e a fabricação estimada usa o material mais escasso, não o mais
+    abundante (`Totals` em `Ledger/LedgerStats.lua`).
+  - **Extrato — duas cartas iguais** (mesmo item, quantidade e valor): a
+    segunda não é mais ignorada quando a caixa do correio encolhe.
+  - **Extrato — aba Leilões**: leitura pedida cedo demais fica marcada pra
+    alguns segundos depois, em vez de ser descartada.
+  - **"Compre até" com uma conta só** (`MaxBuy` em `Core/Util.lua`): na
+    seção TECIDOS -> BOLT e nas receitas de um material, o "compre até" era
+    o ponto de empate (0% de lucro); agora inclui a margem, como no resto
+    do addon. "Lucro acima de" também virou uma função só (`ProfitFloor`).
+  - **Ajuda na hora de comprar**: "revender" só com média de 2 dias ou
+    mais; o painel some quando o leilão fecha (antes reaparecia com o item
+    antigo); contagens com "+" e sem o botão de quantidade enquanto o
+    leilão ainda não mandou a lista inteira.
+  - **`/ff taxa` e `/ff margem`** aceitam só 0 a 99 (taxa 100 dividia por
+    zero) e atualizam as janelas.
+  - **Menos travada**: o histórico de preços corta em lotes de 500 (antes
+    movia a lista inteira a cada preço novo) e a seção COMPRAR PRA
+    DESENCANTAR refaz a lista no máximo a cada 10 s.
+  - **Desencanto**: pega o item também quando o clique passa pelo
+    `PickupContainerItem`, aceita o nome com sufixo ("of the Monkey") e um
+    clique só vale pra um desencanto.
+  - **Varinhas (wands) fora do desencanto**: neste servidor elas não
+    desencantam. Saem do valor de desencanto no tooltip, da seção COMPRAR
+    PRA DESENCANTAR, do "compre até pra desencantar" da ajuda na hora de
+    comprar e do aviso "desencantar rende mais" da venda rápida
+    (`CanDisenchant` em `Trading/Disenchant.lua`).
+  - **COMPRAR PRA DESENCANTAR mostra o "compre até"** na coluna da direita
+    (com o % na cor do lucro) e o preço de agora ao lado do nome, em vez do
+    lucro por item: o lucro do desencanto é uma média, só vale em
+    quantidade e só pro anúncio mais barato. O lucro estimado continua no
+    tooltip da linha (`DealRow` em `Report/Report.lua`).
+  - **Desencanto numa linha só**: desencantos do mesmo item com menos de
+    5 min entre um e outro juntam na mesma linha mesmo com avisos de venda
+    ou outros itens no meio (antes, 53 capas viraram 7 linhas). A linha só
+    fecha com outro movimento do próprio item: comprar mais, fabricar ou
+    vender (`OpenDisenchantLine` em `Ledger/Ledger.lua`).
+  - **"A receber" limitado ao lote**: os avisos sem quantidade de um
+    anúncio, somados com as vendas exatas dele (aba Leilões ou correio),
+    não passam mais do tamanho do lote (antes um lote de 30 Strange Dust
+    chegou a contar 43). `LotTake` em `Totals`.
+  - Botão "Ler" da janela Upar ganhou texto de ajuda; o "?" da janela
+    principal fala da ajuda na hora de comprar e da seção de desencanto.
+
 ## 1.1
 
 - Versão inicial publicada: tooltip de valor de desencanto, comparação

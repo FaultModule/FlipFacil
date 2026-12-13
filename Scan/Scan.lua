@@ -72,6 +72,17 @@ local SECTION_SCAN = {
       end
     end
   end,
+  -- COMPRAR PRA DESENCANTAR: confere os itens da secao e o preco do que sai
+  -- deles (pos e essencias)
+  deal = function(c)
+    for _, s in ipairs(BuildModel()) do
+      if s.key == "deal" then
+        for _, row in ipairs(s.rows) do c.ids[#c.ids + 1] = row.link end
+      end
+    end
+    c.fixed[#c.fixed + 1] = "Dust"
+    c.fixed[#c.fixed + 1] = "Essence"
+  end,
   ess = function(c)
     c.fixed[#c.fixed + 1] = "Essence"
     for _, e in ipairs(ESSENCES) do -- vende Lesser ou Greater
