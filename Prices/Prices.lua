@@ -39,6 +39,9 @@ local HIST_TRIM = 500 -- corta em lote: tirar 1 do comeco a cada preco novo
                       -- move a lista inteira (travava na pesquisa)
 local MARKET_DAYS = 7
 local MARKET_GAP = 30 * 60
+-- preco de agora 20% ou mais acima da media de 7 dias = pico (alguem
+-- comprou o barato todo; quando os vendedores voltam, o preco cai)
+local SPIKE = 0.20
 local pruned = false
 
 local function Day(t) return math.floor(t / 86400) end
@@ -114,6 +117,9 @@ end
 --           recente das listagens (nao deu pra conferir)
 --   drop  = o mesmo, quando a foto mostra queda: mais unidade barata do que
 --           perto da media. Nao e oportunidade: a media e que esta atrasada
+--   spike = true quando o preco de agora (fresco, com 2 dias ou mais de
+--           media) esta 20% ou mais acima da media: pico. Lucro que depende
+--           de vender por esse preco pode sumir
 --   text  = "agora 20% abaixo  25s (3 dias)", pro lado direito dos tooltips
 function Market(id)
   local M = DB and DB.market and id and DB.market[id]
@@ -137,6 +143,7 @@ function Market(id)
   local cmp = ""
   if cur and cur > 0 then
     mk.cur, mk.stale, mk.diff = cur, stale, cur / med - 1
+    mk.spike = (k >= 2 and not stale and mk.diff >= SPIKE) or nil
     local net = med * (1 - Fee())
     local profit = net - cur
     local pct = profit / cur * 100

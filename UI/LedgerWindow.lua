@@ -2,7 +2,7 @@
 local ADDON_NAME, NS = ...
 local DB
 NS.OnDBReady(function(db) DB = db end)
-local DAY, END, GRAY, MAIL_DELAY, ROW_H = NS.DAY, NS.END, NS.GRAY, NS.MAIL_DELAY, NS.ROW_H
+local DAY, END, GRAY, MailTime, ROW_H = NS.DAY, NS.END, NS.GRAY, NS.MailTime, NS.ROW_H
 local FmtQty, GetIcon, IdForName, LinkToChat = NS.FmtQty, NS.GetIcon, NS.IdForName, NS.LinkToChat
 local Midnight, Money, MoneyRounded, PendInfo = NS.Midnight, NS.Money, NS.MoneyRounded, NS.PendInfo
 local RequestOwned, SignedMoney, StartScanList, Totals = NS.RequestOwned, NS.SignedMoney, NS.StartScanList, NS.Totals
@@ -87,7 +87,7 @@ local function EntryRow(e, pend, bare)
   if e.k == "desenc" then label = label .. " (-> " .. OutText(e) .. ")" end
   if e.k == "deposito" and e.est then label = label .. " (estimado)" end
   if e.k == "receber" then
-    local left = (e.mailAt or ((e.t or 0) + MAIL_DELAY)) - time()
+    local left = MailTime(e) - time()
     label = label .. (left > 60 and (" (chega em " .. math.ceil(left / 60) .. " min)") or " (ja no correio)")
     if bare and bare > 1 then label = label .. " - " .. bare .. " avisos" end
   end

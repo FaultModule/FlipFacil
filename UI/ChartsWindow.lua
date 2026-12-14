@@ -3,22 +3,22 @@ local ADDON_NAME, NS = ...
 local State = NS.State
 local DB
 NS.OnDBReady(function(db) DB = db end)
-local CHART_PERIODS, CLOCK, END, GOOD, GRAY = NS.CHART_PERIODS, NS.CLOCK, NS.END, NS.GOOD, NS.GRAY
-local LOT_HOURS, MID, NAMES, STALE = NS.LOT_HOURS, NS.MID, NS.NAMES, NS.STALE
-local Ago, Color, FmtQty, GetIcon, ItemName = NS.Ago, NS.Color, NS.FmtQty, NS.GetIcon, NS.ItemName
+local BRAND, CHART_PERIODS, CLOCK, END, GOOD = NS.BRAND, NS.CHART_PERIODS, NS.CLOCK, NS.END, NS.GOOD
+local GRAY, LOT_HOURS, MID, ROW_H, STALE = NS.GRAY, NS.LOT_HOURS, NS.MID, NS.ROW_H, NS.STALE
+local Ago, Color, FmtQty, GetIcon = NS.Ago, NS.Color, NS.FmtQty, NS.GetIcon
 local LinkToChat, Money, MoneyPlain, MoneyRounded = NS.LinkToChat, NS.Money, NS.MoneyPlain, NS.MoneyRounded
 local MoneyShort, Price, ProfitFloor, SalesRate = NS.MoneyShort, NS.Price, NS.ProfitFloor, NS.SalesRate
 local SalesText, SignedMoney, StartScanList, SuggestedLot = NS.SalesText, NS.SignedMoney, NS.StartScanList,
   NS.SuggestedLot
 local Trim1 = NS.Trim1
-local ChartBook, ChartFlow, ChartItemProfit, ChartItems = NS.ChartBook, NS.ChartFlow, NS.ChartItemProfit,
-  NS.ChartItems
+local ChartBook, ChartFlow, ChartItemName = NS.ChartBook, NS.ChartFlow, NS.ChartItemName
+local ChartItemProfit, ChartItems, ChartSearch = NS.ChartItemProfit, NS.ChartItems, NS.ChartSearch
 local ChartOpportunities, ChartPeriod, ChartPriceFrom = NS.ChartOpportunities, NS.ChartPeriod, NS.ChartPriceFrom
 local ChartPriceSeries, ChartRealized, ChartSalesTiming = NS.ChartPriceSeries, NS.ChartRealized, NS.ChartSalesTiming
 local ChartTopProfitHour = NS.ChartTopProfitHour
 local ChartKit, Theme = NS.ChartKit, NS.Theme
 local COLORS = Theme.COLORS
-local ToggleCharts, ShowChartsItem, RefreshCharts
+local ToggleCharts, ShowChartsItem, RefreshCharts, RefreshChartSearch
 
 ---------------------------------------------------------------------------
 -- Janela Graficos
@@ -40,24 +40,12 @@ local WIDE_W = 456                             -- grafico grande ao lado de um e
 local NARROW_W = INNER_W - WIDE_W - GAP
 local RESULT_ROW_H = 210                       -- resultado por dia e saldo acumulado
 local SCATTER_H = 240                          -- lucro x giro
-local PICKER_H = 24                            -- linha de escolha do item
-local ITEM_TOP = PICKER_H + GAP                -- cartoes do item
-local SEARCH_W = 200
-local NAV_W = 24                               -- botoes < e >
-local ITEM_NAME_W = 250
-local SCAN_W = 96
-local ICON_SIZE = 20
-local ICON_CROP = 0.08
 local ITEM_LABEL_W = 170  -- nomes nas barras de item
-local BOOK_LABEL_W = 80   -- precos no livro de ofertas
-local DOTS_MAX = 40       -- historico com ate tantos precos ganha um marcador em cada
-local TABLE_MAX = 200     -- linhas na tabela do historico de preco
 local REFRESH_EVERY = 1   -- segundos entre redesenhos (a pesquisa pede muitos)
 local TOP_PROFIT_HOUR = 8 -- barras no lucro por hora
 local LABEL_TOP = 3       -- nomes escritos no grafico de pontos (os de mais lucro por hora)
 local DIM_ALPHA = 0.45    -- ponto de preco antigo e anuncio acima do "compre ate": apagados
 local HOUR, DAY = 3600, 86400
-local ICON_Q = "Interface\\Icons\\INV_Misc_QuestionMark"
 local NONE = GRAY .. "-" .. END
 -- cor fixa de cada grupo de oportunidade (a mesma nos pontos e nas barras)
 local GROUPS = { "Receitas", "Revenda", "Desencanto" }
@@ -79,10 +67,11 @@ local PERIOD_TIP = "Periodo dos graficos. As vendas a caminho do correio contam 
 
 local frame, tabSeg, periodSeg
 local pages, charts, tiles = {}, {}, {}
-local searchBox, itemIcon, itemName, itemPos, scanItemBtn
-local itemList = {} -- itens com dados (ChartItems), da ultima vez que a aba Item desenhou
+local searchBox, suggest  -- busca da aba Item e a lista de sugestoes embaixo dela
+local searchDirty = false -- nome de item chegou com a lista aberta: refaz no proximo quadro livre
 local dirty, drawnAt = false, -REFRESH_EVERY
 local Render
+local RenderItem, CreateItemPage, RefreshSuggest -- da aba Item (no bloco dela, mais abaixo)
 
 local function CUI() return DB.ui.charts end
 
@@ -109,13 +98,21 @@ end
 local function Dim(c) return { c[1], c[2], c[3], DIM_ALPHA } end
 
 local function ItemNameOf(id)
-  return ItemName(id) or NAMES[id] or ("item " .. id)
+  return ChartItemName(id) or ("item " .. id)
 end
 
 local function Line(tt, left, right) tt:AddDoubleLine(left, right, 1, 1, 1, 1, 1, 1) end
 local function Total(tt, left, right) tt:AddDoubleLine(left, right, 1, 0.82, 0, 1, 1, 1) end
 local function Note(tt, text) tt:AddLine(text, 0.6, 0.6, 0.6, true) end
 local function Hint(tt, text) tt:AddLine(text, 0.2, 1, 0.6) end
+
+-- dica do jogo pro item, com uma linha de ajuda embaixo
+local function ItemTip(owner, anchor, id, hint)
+  GameTooltip:SetOwner(owner, anchor)
+  if GameTooltip.SetItemByID then GameTooltip:SetItemByID(id) else GameTooltip:AddLine(ItemNameOf(id), 1, 1, 1) end
+  Hint(GameTooltip, hint)
+  GameTooltip:Show()
+end
 
 ---------------------------------------------------------------------------
 -- Cartoes e paginas
@@ -316,6 +313,31 @@ end
 ---------------------------------------------------------------------------
 -- Aba Item
 ---------------------------------------------------------------------------
+-- A aba fica num bloco do...end: as locais dela somem no fim do bloco. O
+-- jogo compila o arquivo inteiro como uma funcao, que aceita no maximo 200
+-- locais ativas; com mais, o arquivo nao carrega e a janela nao abre
+do
+local PICKER_H = 24                            -- linha de escolha do item
+local ITEM_TOP = PICKER_H + GAP                -- cartoes do item
+local SEARCH_W = 200
+local SUGGEST_MAX = 8                          -- itens na lista de sugestoes da busca
+local SUGGEST_W = 340                          -- mais larga que a busca: cabe nome comprido
+local SUGGEST_PAD = 2
+local SUGGEST_PRICE_W = 80                     -- preco a direita de cada sugestao
+local SUGGEST_ICON = 16
+local NAV_W = 24                               -- botoes < e >
+local ITEM_NAME_W = 250
+local SCAN_W = 96
+local ICON_SIZE = 20
+local ICON_CROP = 0.08
+local BOOK_LABEL_W = 80   -- precos no livro de ofertas
+local DOTS_MAX = 40       -- historico com ate tantos precos ganha um marcador em cada
+local TABLE_MAX = 200     -- linhas na tabela do historico de preco
+local ICON_Q = "Interface\\Icons\\INV_Misc_QuestionMark"
+local itemIcon, itemName, itemPos, scanItemBtn
+local itemList = {}    -- itens com dados (ChartItems), da ultima vez que a aba Item desenhou
+local suggestRows = {} -- o que cada linha da lista mostra: { item } | { scan = texto } | { note = texto }
+
 local ITEM_TIPS = {
   { "Agora", "Menor anuncio do item na ultima pesquisa e quanto esta acima ou abaixo da media de 7 dias. "
     .. "Relogio: preco com mais de 1 hora." },
@@ -332,15 +354,14 @@ local BOOK_COLS = { { title = "Preco", width = 70 }, { title = "Outros", width =
   { title = "Seus", width = 30, justify = "RIGHT" }, { title = "Ate aqui", width = 44, justify = "RIGHT" },
   { title = "Somem em", width = 40, justify = "RIGHT" } }
 
--- itens da lista que batem com a busca (todos, sem busca)
+-- texto da busca, sem espaco nas pontas
+local function SearchText()
+  return ((searchBox:GetText() or ""):match("^%s*(.-)%s*$"))
+end
+
+-- itens da lista que batem com a busca (todos, sem busca), o melhor primeiro
 local function Matches()
-  local text = (searchBox:GetText() or ""):lower()
-  if text == "" then return itemList end
-  local out = {}
-  for _, it in ipairs(itemList) do
-    if it.name:lower():find(text, 1, true) then out[#out + 1] = it end
-  end
-  return out
+  return ChartSearch(itemList, SearchText())
 end
 
 local function IndexIn(list, id)
@@ -363,11 +384,166 @@ local function StepItem(dir)
   SelectItem(list[i].id)
 end
 
--- busca: fica no item da tela se ele bate; senao, vai pro primeiro que bate
-local function OnSearch(text)
-  if not frame or text == "" then return end
-  local list = Matches()
-  if list[1] and not IndexIn(list, CUI().item) then SelectItem(list[1].id) end
+---------------------------------------------------------------------------
+-- Busca do item: lista de sugestoes
+---------------------------------------------------------------------------
+-- Digitar mostra, embaixo da busca, os itens com preco guardado que tem o
+-- texto no nome (o melhor primeiro, com o preco de agora). O item da tela
+-- so muda ao escolher: clique ou Enter no primeiro. A ultima linha
+-- pesquisa o texto no leilao, pra achar item que o addon ainda nao viu
+
+-- ultima linha: pesquisar o texto no leilao. Sem leilao aberto (ou com
+-- outra pesquisa andando), o motivo, so quando nenhum item bate
+local function ScanRow(text, found)
+  if State.ahOpen and not State.scan then return { scan = text } end
+  if found then return nil end
+  if State.scan then return { note = "Espere a pesquisa atual terminar" } end
+  return { note = "Abra o leilao pra pesquisar esse nome" }
+end
+
+-- o que cada linha da lista mostra pra busca de agora
+local function SuggestRows(text)
+  local list, rows = Matches(), {}
+  for i = 1, math.min(#list, SUGGEST_MAX) do rows[i] = { item = list[i] } end
+  if #list > SUGGEST_MAX then
+    rows[#rows + 1] = { note = "mais " .. (#list - SUGGEST_MAX) .. " itens: continue digitando" }
+  elseif #list == 0 then
+    rows[#rows + 1] = { note = "Nenhum item com preco guardado tem \"" .. text .. "\"" }
+  end
+  rows[#rows + 1] = ScanRow(text, #list > 0)
+  return rows
+end
+
+local function FillSuggestRow(b, r)
+  local it = r.item
+  b.r = r
+  Theme.Toggle(b.icon, it ~= nil)
+  b.price:SetText("")
+  -- o nome vai ate o preco (item) ou ate o fim da linha (aviso, pesquisar)
+  b.name:SetPoint("RIGHT", it and b.price or b, it and "LEFT" or "RIGHT", -6, 0)
+  if it then
+    local cur, stale = Price(it.id)
+    b.icon:SetTexture((GetIcon and GetIcon(it.id)) or ICON_Q)
+    b.name:SetText(it.name)
+    b.price:SetText(cur and ((stale and CLOCK or "") .. MoneyRounded(cur)) or NONE)
+  elseif r.scan then
+    b.name:SetText(BRAND .. "Pesquisar \"" .. r.scan .. "\" no leilao" .. END)
+  else
+    b.name:SetText(GRAY .. r.note .. END)
+  end
+  b:EnableMouse(r.note == nil) -- aviso nao e clicavel
+end
+
+-- mostra a lista pra busca de agora (sem texto, some)
+local function FillSuggest()
+  local text = SearchText()
+  if text == "" then
+    suggestRows = {}
+    suggest:Hide()
+    return
+  end
+  suggestRows = SuggestRows(text)
+  for i, b in ipairs(suggest.rows) do
+    local r = suggestRows[i]
+    Theme.Toggle(b, r ~= nil)
+    if r then FillSuggestRow(b, r) end
+  end
+  suggest:SetHeight(#suggestRows * ROW_H + 2 * SUGGEST_PAD)
+  suggest:Show()
+end
+
+-- os itens de novo (nomes que o jogo mandou, precos novos) e a lista
+function RefreshSuggest()
+  searchDirty, drawnAt = false, GetTime()
+  itemList = ChartItems()
+  FillSuggest()
+end
+
+-- escolheu um item: mostra ele (o texto fica: < e > passam pelos que batem)
+local function ChooseItem(id)
+  suggest:Hide()
+  searchBox:ClearFocus()
+  SelectItem(id)
+end
+
+-- pesquisa o texto no leilao, como a busca do proprio leilao (o preco de
+-- tudo que aparecer fica guardado); no fim, a lista volta com os itens
+-- achados, se a busca ainda for a mesma
+local function ScanText(text)
+  suggest:Hide()
+  searchBox:ClearFocus()
+  StartScanList({ text }, "linha", nil, { done = function()
+    if pages.item:IsVisible() and SearchText() == text then RefreshSuggest() end
+  end })
+end
+
+-- Enter na busca: o primeiro item da lista (sem item, pesquisa no leilao)
+local function PickFirst()
+  for _, r in ipairs(suggestRows) do
+    if r.item then return ChooseItem(r.item.id) end
+    if r.scan then return ScanText(r.scan) end
+  end
+end
+
+local function OnSuggestClick(self)
+  local r = self.r
+  if not r then return end
+  if r.item then ChooseItem(r.item.id) elseif r.scan then ScanText(r.scan) end
+end
+
+local function ShowSuggestTip(self)
+  local r = self.r
+  if not r then return end
+  if r.item then
+    ItemTip(self, "ANCHOR_RIGHT", r.item.id, "Clique: ver este item nos graficos")
+  elseif r.scan then
+    Theme.ShowTip(self, "Pesquisar no leilao", "Busca esse texto no leilao, como a busca do proprio leilao, e "
+      .. "guarda o preco de tudo que aparecer. No fim, os itens achados aparecem nesta lista.", "ANCHOR_RIGHT")
+  end
+end
+
+-- digitou na busca: atualiza a lista (o item da tela muda so ao escolher)
+local function OnSearch()
+  if frame and (searchBox:HasFocus() or SearchText() == "") then FillSuggest() end
+end
+
+local function NewSuggestRow(s, i)
+  local b = CreateFrame("Button", nil, s)
+  b:SetSize(SUGGEST_W - 2 * SUGGEST_PAD, ROW_H)
+  b:SetPoint("TOPLEFT", SUGGEST_PAD, -SUGGEST_PAD - (i - 1) * ROW_H)
+  Theme.AddHover(b)
+  b.icon = b:CreateTexture(nil, "ARTWORK")
+  b.icon:SetSize(SUGGEST_ICON, SUGGEST_ICON)
+  b.icon:SetPoint("LEFT", 4, 0)
+  b.icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+  b.price = Theme.Text(b, "small", "RIGHT", SUGGEST_PRICE_W)
+  b.price:SetPoint("RIGHT", -6, 0)
+  b.name = Theme.Text(b, "body", "LEFT")
+  b.name:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
+  b:SetScript("OnClick", OnSuggestClick)
+  b:SetScript("OnEnter", ShowSuggestTip)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  b:Hide()
+  return b
+end
+
+-- lista de sugestoes embaixo da busca, por cima dos cartoes e graficos
+local function CreateSuggest(p)
+  suggest = Theme.Card(p, SUGGEST_W, ROW_H)
+  suggest:SetPoint("TOPLEFT", searchBox, "BOTTOMLEFT", 0, -2)
+  suggest:SetFrameStrata("FULLSCREEN_DIALOG")
+  suggest:EnableMouse(true) -- clique num aviso nao passa pro grafico de baixo
+  suggest:Hide()
+  suggest.rows = {}
+  -- linhas: os itens, "mais N itens" e pesquisar no leilao
+  for i = 1, SUGGEST_MAX + 2 do suggest.rows[i] = NewSuggestRow(suggest, i) end
+  searchBox:HookScript("OnEditFocusGained", RefreshSuggest) -- o que chegou desde o ultimo desenho
+  searchBox:HookScript("OnEditFocusLost", function()
+    if not suggest:IsMouseOver() then suggest:Hide() end -- clicou numa linha: ela fecha a lista
+  end)
+  searchBox:HookScript("OnEscapePressed", function() suggest:Hide() end)
+  searchBox:HookScript("OnEnterPressed", PickFirst)
+  p:HookScript("OnHide", function() suggest:Hide() end)
 end
 
 local function ScanItem()
@@ -515,8 +691,9 @@ local function RenderBook(id, mk)
   c:SetTable(BOOK_COLS, rows)
 end
 
-local function RenderItem(period)
+function RenderItem(period)
   itemList = ChartItems()
+  if suggest:IsShown() then FillSuggest() end -- precos e itens novos na lista aberta
   local ui = CUI()
   if not ui.item and itemList[1] then ui.item = itemList[1].id end
   local id = ui.item
@@ -545,11 +722,7 @@ local function CreateItemName(p)
   b:SetPoint("BOTTOMRIGHT", itemName, "BOTTOMRIGHT")
   b:SetScript("OnEnter", function(self)
     local id = CUI().item
-    if not id then return end
-    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
-    if GameTooltip.SetItemByID then GameTooltip:SetItemByID(id) else GameTooltip:AddLine(ItemNameOf(id), 1, 1, 1) end
-    Hint(GameTooltip, "Shift+clique: link no chat")
-    GameTooltip:Show()
+    if id then ItemTip(self, "ANCHOR_BOTTOMLEFT", id, "Shift+clique: link no chat") end
   end)
   b:SetScript("OnLeave", function() GameTooltip:Hide() end)
   b:SetScript("OnClick", function()
@@ -561,19 +734,20 @@ end
 -- busca, < >, icone, nome, posicao na lista e Pesquisar
 local function CreateItemPicker(p)
   searchBox = Theme.SearchBox(p, { width = SEARCH_W, height = PICKER_H, placeholder = "Buscar item",
-    onChange = OnSearch, tipTitle = "Buscar item", tip = "Digite parte do nome: aparece o primeiro item com "
-      .. "preco guardado que tem esse nome. < e > passam pelos outros que batem com a busca." })
+    onChange = OnSearch, tipTitle = "Buscar item", tip = "Digite parte do nome: aparece a lista dos itens com "
+      .. "preco guardado que tem esse nome, com o preco de agora. Clique num deles (ou Enter no primeiro). Com o "
+      .. "leilao aberto, a ultima linha pesquisa o nome no leilao, pra item que o addon ainda nao viu." })
   searchBox:SetPoint("TOPLEFT", 0, 0)
   local prev = Theme.Button(p, "<", NAV_W, PICKER_H)
   prev:SetPoint("LEFT", searchBox, "RIGHT", 6, 0)
   prev:SetScript("OnClick", function() StepItem(-1) end)
-  Theme.SimpleTip(prev, "Item anterior", "Na lista dos itens com preco guardado (ou dos que batem com a busca), "
-    .. "em ordem de nome.")
+  Theme.SimpleTip(prev, "Item anterior", "Na lista dos itens com preco guardado, em ordem de nome. Com texto na "
+    .. "busca, so os que batem, na ordem da lista de sugestoes.")
   local nextB = Theme.Button(p, ">", NAV_W, PICKER_H)
   nextB:SetPoint("LEFT", prev, "RIGHT", 4, 0)
   nextB:SetScript("OnClick", function() StepItem(1) end)
-  Theme.SimpleTip(nextB, "Proximo item", "Na lista dos itens com preco guardado (ou dos que batem com a busca), "
-    .. "em ordem de nome.")
+  Theme.SimpleTip(nextB, "Proximo item", "Na lista dos itens com preco guardado, em ordem de nome. Com texto na "
+    .. "busca, so os que batem, na ordem da lista de sugestoes.")
   itemIcon = p:CreateTexture(nil, "ARTWORK")
   itemIcon:SetSize(ICON_SIZE, ICON_SIZE)
   itemIcon:SetPoint("LEFT", nextB, "RIGHT", 10, 0)
@@ -590,9 +764,10 @@ local function CreateItemPicker(p)
   itemPos:SetPoint("RIGHT", scanItemBtn, "LEFT", -10, 0)
 end
 
-local function CreateItemPage(f)
+function CreateItemPage(f)
   local p = NewPage(f, "item")
   CreateItemPicker(p)
+  CreateSuggest(p)
   NewTiles(p, "item", ITEM_TIPS, ITEM_TOP)
   local y = ITEM_TOP + BELOW_TILES
   local h = CONTENT_H - y
@@ -600,6 +775,8 @@ local function CreateItemPage(f)
     .. "referencias de agora"), 0, y)
   charts.book = Place(ChartKit.New(p, NARROW_W, h, "Livro de ofertas"), WIDE_W + GAP, y)
 end
+
+end -- fim do bloco da aba Item
 
 ---------------------------------------------------------------------------
 -- Aba Oportunidades
@@ -648,6 +825,10 @@ local function OppTip(tt, o)
   Line(tt, "Venda/h:", o.giro or RateAxis(o.rate))
   if o.profitHour then Total(tt, "Lucro por hora:", SignedMoney(o.profitHour) .. "/h") end
   if o.stale then tt:AddLine(CLOCK .. "Preco antigo: pesquise de novo", 1, 0.82, 0) end
+  if o.warn then
+    tt:AddLine(MID .. o.warn .. END .. ": o preco de venda esta acima da media de 7 dias; o lucro pode sumir "
+      .. "quando ele voltar", 1, 1, 1, true)
+  end
   if o.id then Hint(tt, "Clique: graficos do item") end
 end
 
@@ -807,7 +988,7 @@ for _, p in ipairs(CHART_PERIODS) do PERIOD_KEYS[p.key] = true end
 
 Render = function()
   if not frame or not frame:IsShown() or not DB then return end
-  dirty, drawnAt = false, GetTime()
+  dirty, searchDirty, drawnAt = false, false, GetTime() -- a aba Item refaz a lista da busca aberta
   local ui = CUI()
   if not RENDER[ui.tab] then ui.tab = "resultado" end
   if not PERIOD_KEYS[ui.period or ""] then ui.period = "7d" end
@@ -836,9 +1017,11 @@ local function CreateCharts()
   CreateOppPage(f)
   CreateHoursPage(f)
   f:SetScript("OnShow", Render)
-  -- pedidos de redesenho (pesquisa, extrato) juntam: no maximo 1 por REFRESH_EVERY
+  -- pedidos de redesenho (pesquisa, extrato) e nomes de item que chegam
+  -- juntam: no maximo 1 por REFRESH_EVERY
   f:SetScript("OnUpdate", function()
-    if dirty and GetTime() - drawnAt >= REFRESH_EVERY then Render() end
+    if GetTime() - drawnAt < REFRESH_EVERY then return end
+    if dirty then Render() elseif searchDirty then RefreshSuggest() end
   end)
 end
 
@@ -861,6 +1044,13 @@ RefreshCharts = function()
   if frame and frame:IsShown() then dirty = true end
 end
 
+-- nome de item chegou do servidor: com a lista da busca aberta, ela pode
+-- ganhar itens (refaz no proximo quadro livre)
+RefreshChartSearch = function()
+  if suggest and suggest:IsVisible() then searchDirty = true end
+end
+
 NS.ToggleCharts = ToggleCharts
 NS.ShowChartsItem = ShowChartsItem
 NS.RefreshCharts = RefreshCharts
+NS.RefreshChartSearch = RefreshChartSearch

@@ -320,7 +320,8 @@ end
 -- kind: "tudo", "favoritos", "secao" (setinhas ao lado do titulo de uma
 -- secao; section = { key, title }), "linha" (clique numa linha da janela)
 -- ou "lista" (botao Pesquisar lista da janela Receitas; recipes = receitas
--- da lista)
+-- da lista). Em qualquer tipo, section.done (se tiver) e chamada no fim,
+-- com os precos novos (ex.: a busca de item dos graficos)
 StartScanList = function(queries, kind, recipes, section)
   if not State.ahOpen or not C_AuctionHouse or not C_AuctionHouse.SendBrowseQuery then
     NS.SetStatus("|cffef5350Abra o leilao pra pesquisar.|r", 4)

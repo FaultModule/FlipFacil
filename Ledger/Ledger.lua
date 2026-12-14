@@ -307,10 +307,16 @@ local function Sig(inv) return table.concat({ inv.n, inv.q, inv.bid, tostring(in
 -- indice: a marca nao passa pra carta de baixo (venda de commodity igual,
 -- mesmo item, quantidade e valor, tem a mesma assinatura)
 local mailCount = 0
+-- o correio tem mais cartas do que o jogo mostra (contado com ele aberto:
+-- depois de fechar, o jogo pode nao contar mais as cartas)
+local mailHidden = false
 local function RefreshMailCache()
   local old, oldTaken = mailCache, taken
   mailCache, taken = {}, {}
-  local n = GetInboxNumItems and GetInboxNumItems() or 0
+  local n, total = 0, 0
+  if GetInboxNumItems then n, total = GetInboxNumItems() end
+  n = n or 0
+  mailHidden = (total or 0) > n
   local shrank = n < mailCount
   mailCount = n
   for i = 1, n do
@@ -333,6 +339,9 @@ local function PendQty(e)
   if e.gross and e.unit and e.unit > 0 then return math.floor(e.gross / e.unit + 0.5) end
 end
 
+-- hora prevista da carta de uma venda (sem ela: 1h depois da venda)
+local function MailTime(e) return e.mailAt or ((e.t or 0) + MAIL_DELAY) end
+
 -- quais "a receber" esta carta paga, do mais antigo pro mais novo (os de
 -- antes do extrato por ultimo). Cada
 -- comprador de um commodity gera um aviso de venda, mas o jogo junta as
@@ -350,7 +359,7 @@ local function MatchPending(inv, now)
   -- casou com carta nao pode puxar uma venda de agora pra fora do lucro
   local due, old = {}, {}
   for j, e in ipairs(DB.ledger) do
-    if e.k == "receber" and e.n == inv.n and (e.mailAt or ((e.t or 0) + MAIL_DELAY)) <= now + MAIL_SLACK then
+    if e.k == "receber" and e.n == inv.n and MailTime(e) <= now + MAIL_SLACK then
       local list = e.pre and old or due
       list[#list + 1] = j
     end
@@ -431,7 +440,8 @@ local function OnTakeMail(i)
   local e = { k = "venda", id = id, n = inv.n, q = inv.q or InvoiceQty(inv, id, pends), v = net, bid = inv.bid,
     cut = inv.cut, dep = inv.dep, who = inv.who, took = now }
   if pend then
-    -- mailAt fica: separa esta venda de outra parcial do mesmo lote (SoldRow)
+    -- mailAt fica: ate a hora da carta a venda ainda aparece na aba Leiloes,
+    -- e a leitura dela nao pode virar outro "a receber" (SyncSold)
     e.t, e.auction, e.row, e.pre, e.mailAt = pend.t, pend.auction, pend.row, pend.pre, pend.mailAt
     L[idx[1]] = e
     -- tira os outros de tras pra frente (a lista vem fora de ordem: os
@@ -467,9 +477,7 @@ local MAIL_GRACE = 3600 -- carta atrasada: espera mais 1h alem da hora prevista
 local MAIL_GONE_SHOW = 5 -- itens citados no aviso do chat
 local mailOpenedAt, inboxRead -- correio aberto: quando abriu; o jogo ja mandou a caixa
 local function DropMissing(openedAt)
-  local shown, total = 0, 0
-  if GetInboxNumItems then shown, total = GetInboxNumItems() end
-  if (total or 0) > (shown or 0) then return end -- mais cartas do que o jogo mostra: nao da pra saber
+  if mailHidden then return end -- mais cartas do que o jogo mostra: nao da pra saber
   local waiting = {} -- itens com carta de venda ainda no correio
   for i, inv in pairs(mailCache) do
     if inv and not taken[i] then waiting[inv.n] = true end
@@ -477,8 +485,7 @@ local function DropMissing(openedAt)
   local L, gone = DB.ledger, {}
   for i = #L, 1, -1 do
     local e = L[i]
-    if e.k == "receber" and not waiting[e.n]
-        and (e.mailAt or ((e.t or 0) + MAIL_DELAY)) + MAIL_GRACE <= openedAt then
+    if e.k == "receber" and not waiting[e.n] and MailTime(e) + MAIL_GRACE <= openedAt then
       gone[#gone + 1] = (e.n or "?") .. ((e.q and e.q > 1) and (" x" .. e.q) or "")
       table.remove(L, i)
     end
@@ -500,16 +507,59 @@ local function InsertByTime(e)
 end
 
 -- O jogo usa o numero do anuncio em todas as vendas parciais do mesmo lote
--- (na aba Leiloes e no aviso). Duas vendas parciais se separam pelo valor
--- e, quando o valor e igual (mesma quantidade), pela hora da carta
-local ROW_SAME_MAIL = 10 -- mesma venda lida de novo: a carta chega na mesma hora (s)
-local ROW_NEAR = 900     -- aviso sem numero de anuncio: ate 15 min da hora da venda
+-- (na aba Leiloes e no aviso), e a hora da carta que a aba Leiloes informa
+-- nao separa uma venda da outra neste cliente: a mesma venda lida de novo
+-- vinha com outra hora e virava mais um "a receber" (20 Greater Mystic
+-- Essence vendidas viraram 76 no extrato). Cada leitura mostra cada venda a
+-- caminho uma vez so: as vendas lidas de um anuncio casam, uma pra uma e
+-- pelo valor, com as linhas dele que ainda esperam a carta. So o que sobra
+-- e venda nova
+local ROW_NEAR = 900 -- aviso sem numero de anuncio: ate 15 min da hora da venda
+local ROW_GONE = 120 -- carta chegou ha mais que isso: a venda ja saiu da aba Leiloes
 
--- e a mesma venda? valor e hora da carta batem, quando os dois sabem
-local function SameSale(e, gross, mailAt)
-  if e.gross and gross and e.gross ~= gross then return false end
-  if e.mailAt and mailAt and math.abs(e.mailAt - mailAt) > ROW_SAME_MAIL then return false end
-  return true
+-- uma venda lida na aba Leiloes: valor total antes da taxa, quantidade e
+-- hora prevista da carta (nil quando o jogo nao diz)
+local function SoldInfo(info, now)
+  local gross = info.buyoutAmount or info.bidAmount
+  return { gross = (gross and gross > 0) and gross or nil,
+    q = (info.quantity and info.quantity > 0) and info.quantity or nil,
+    mailAt = info.timeLeftSeconds and (now + info.timeLeftSeconds) or nil }
+end
+
+-- a linha tem o valor desta venda? (a venda ja pega guarda o valor da carta
+-- em bid). Sem valor de um dos lados: serve
+local function SameValue(e, gross)
+  local v = e.gross or e.bid
+  return not v or not gross or v == gross
+end
+
+local function ByMailTime(a, b) return MailTime(a) < MailTime(b) end
+
+-- linhas ja ligadas ao anuncio cuja venda ainda pode aparecer na aba
+-- Leiloes, na ordem da carta: open = a carta nao chegou; late = chegou ha
+-- menos de ROW_GONE (a aba pode demorar um pouco pra tirar a venda)
+local function LinkedSales(L, aid, now)
+  local open, late = {}, {}
+  for _, e in ipairs(L) do
+    if (e.k == "receber" or e.k == "venda") and e.row == aid then
+      local m = MailTime(e)
+      if m > now then
+        open[#open + 1] = e
+      elseif m > now - ROW_GONE then
+        late[#late + 1] = e
+      end
+    end
+  end
+  table.sort(open, ByMailTime)
+  table.sort(late, ByMailTime)
+  return open, late
+end
+
+-- tira da lista a primeira linha com o valor da venda (a mesma venda lida de novo)
+local function TakeSameValue(list, gross)
+  for i, e in ipairs(list) do
+    if SameValue(e, gross) then return table.remove(list, i) end
+  end
 end
 
 -- "a receber" ainda sem linha da aba Leiloes, o mais perto da hora da venda,
@@ -526,60 +576,78 @@ local function ClosestNotice(L, soldT, ok, maxD)
   return best
 end
 
--- carta desta venda ja pega antes de ler a aba Leiloes?
-local function AlreadyTaken(L, aid, gross, mailAt)
+-- carta desta venda ja pega antes de ler a aba Leiloes? (venda do anuncio
+-- que nao passou pela aba, com o mesmo valor e a carta chegando agora)
+local function AlreadyTaken(L, aid, gross, now)
   for _, e in ipairs(L) do
-    if e.k == "venda" and e.auction == aid and not e.row and SameSale(e, nil, mailAt)
-        and (e.mailAt or not gross or e.bid == gross) then
+    if e.k == "venda" and e.auction == aid and not e.row and SameValue(e, gross)
+        and MailTime(e) > now - ROW_GONE then
       return true
     end
   end
   return false
 end
 
--- uma venda da aba Leiloes (dinheiro a caminho): completa o "a receber"
--- dela com quantidade e valor exatos, ou cria um (vendeu com voce offline,
--- ou o aviso se perdeu). true se mudou algo
-local function SoldRow(aid, id, n, info, now)
-  local L = DB.ledger
-  local gross = info.buyoutAmount or info.bidAmount -- total da venda, antes da taxa
-  local mailAt = info.timeLeftSeconds and (now + info.timeLeftSeconds) or nil
-  local soldT = mailAt and (mailAt - MAIL_DELAY) or nil
-  local target
-  -- ja ligado a esta venda (outra venda parcial do lote nao pode
-  -- sobrescrever a primeira)
-  for _, e in ipairs(L) do
-    if e.row == aid and SameSale(e, gross, mailAt) then
-      if e.k ~= "receber" then return false end -- dinheiro ja foi pego
-      target = e
-      break
-    end
-  end
-  -- aviso de venda do mesmo anuncio; senao, aviso do mesmo item que veio sem
-  -- numero de anuncio (aviso com outro numero e de outra venda)
-  target = target or ClosestNotice(L, soldT, function(e) return e.auction == aid end)
-  target = target or ClosestNotice(L, soldT, function(e) return not e.auction and SameItem(e, id, n) end, ROW_NEAR)
-  if not target then
-    if AlreadyTaken(L, aid, gross, mailAt) then return false end
-    target = { k = "receber", t = soldT or now, id = id, n = n, auction = aid }
-    -- vendeu antes do extrato comecar: quando o dinheiro chegar, nao conta
-    if DB.ledgerFrom and soldT and soldT < DB.ledgerFrom - 60 then target.pre = true end
-    InsertByTime(target)
-  end
-  target.row, target.id, target.n = aid, target.id or id, target.n or n
-  if info.quantity and info.quantity > 0 then target.q = info.quantity end
-  if gross and gross > 0 then target.gross, target.v = gross, Net(gross) end
-  target.mailAt = mailAt or target.mailAt
-  -- "deposito perdido" na hora da venda: era o jogo tirando o anuncio
-  -- vendido da lista (versao antiga do addon contava como perda)
+-- venda lida que nenhuma linha com carta a caminho explica: o aviso de
+-- venda dela (do mesmo anuncio); senao, linha cuja carta acabou de chegar
+-- (late: a aba ainda mostra a venda); senao, aviso sem numero do mesmo
+-- item, perto da hora; senao, um "a receber" novo (vendeu com voce offline,
+-- ou o aviso se perdeu). O aviso vem antes da linha que ja chegou: venda
+-- nova de mesmo valor nao pode ser confundida com a de antes. nil = a carta
+-- dela ja foi pega
+local function NoticeOrNew(L, aid, id, n, r, now, late)
+  local soldT = r.mailAt and (r.mailAt - MAIL_DELAY) or nil
+  local e = ClosestNotice(L, soldT, function(x) return x.auction == aid end)
+    or TakeSameValue(late, r.gross)
+    or ClosestNotice(L, soldT, function(x) return not x.auction and SameItem(x, id, n) end, ROW_NEAR)
+  if e then return e end
+  if AlreadyTaken(L, aid, r.gross, now) then return nil end
+  e = { k = "receber", t = soldT or now, id = id, n = n, auction = aid }
+  -- vendeu antes do extrato comecar: quando o dinheiro chegar, nao conta
+  if DB.ledgerFrom and soldT and soldT < DB.ledgerFrom - 60 then e.pre = true end
+  InsertByTime(e)
+  return e
+end
+
+-- "deposito perdido" na hora da venda: era o jogo tirando o anuncio vendido
+-- da lista (versao antiga do addon contava como perda)
+local function DropSaleDeposit(L, aid, id, n, soldT)
   for j = #L, 1, -1 do
     local e = L[j]
     if e.k == "deposito" and (e.auction == aid
-        or (not e.auction and SameItem(e, id, n) and math.abs((e.t or 0) - (target.t or 0)) <= 120)) then
+        or (not e.auction and SameItem(e, id, n) and math.abs((e.t or 0) - soldT) <= 120)) then
       table.remove(L, j)
     end
   end
-  return true
+end
+
+-- completa o "a receber" com a quantidade e o valor exatos da aba Leiloes.
+-- A hora da carta so anda pra tras: leitura atrasada nao empurra a carta
+-- pra depois (o "a receber" nao venceria nunca)
+local function FillSold(L, e, aid, id, n, r)
+  e.row, e.id, e.n = aid, e.id or id, e.n or n
+  if r.q then e.q = r.q end
+  if r.gross then e.gross, e.v = r.gross, Net(r.gross) end
+  if r.mailAt and (not e.mailAt or r.mailAt < e.mailAt) then e.mailAt = r.mailAt end
+  DropSaleDeposit(L, aid, id, n, e.t or 0)
+end
+
+-- as vendas de um anuncio lidas agora (rows): cada uma casa com uma linha ja
+-- ligada a ele com a carta a caminho (mesmo valor, na ordem da carta); a que
+-- sobra vai pro aviso dela ou vira venda nova. true se mudou algo
+local function SyncSold(aid, id, n, rows, now)
+  local L = DB.ledger
+  table.sort(rows, function(a, b) return (a.mailAt or now) < (b.mailAt or now) end)
+  local open, late = LinkedSales(L, aid, now)
+  local changed = false
+  for _, r in ipairs(rows) do
+    local e = TakeSameValue(open, r.gross) or NoticeOrNew(L, aid, id, n, r, now, late)
+    if e and e.k == "receber" then -- venda: o dinheiro ja foi pego, nada a completar
+      FillSold(L, e, aid, id, n, r)
+      changed = true
+    end
+  end
+  return changed
 end
 
 -- leu a aba Leiloes: vendas a caminho (exatas) e anuncios ativos (preco por
@@ -592,6 +660,7 @@ local function SyncOwned()
   lastOwned = time()
   local SOLD = (Enum and Enum.AuctionStatus and Enum.AuctionStatus.Sold) or 1
   local now, seen, changed = time(), {}, false
+  local sold = {} -- anuncio -> { id, n, rows = vendas lidas agora }
   for i = 1, num do
     local ok, info = pcall(CA.GetOwnedAuctionInfo, i)
     local aid = ok and type(info) == "table" and info.auctionID
@@ -600,7 +669,8 @@ local function SyncOwned()
       seen[aid] = true
       local n = ItemName(id) or CleanName(info.itemLink)
       if info.status == SOLD then
-        if SoldRow(aid, id, n, info, now) then changed = true end
+        sold[aid] = sold[aid] or { id = id, n = n, rows = {} }
+        table.insert(sold[aid].rows, SoldInfo(info, now))
       else
         local a = DB.auctions[aid]
         if not a then
@@ -617,6 +687,9 @@ local function SyncOwned()
         end
       end
     end
+  end
+  for aid, s in pairs(sold) do
+    if SyncSold(aid, s.id, s.n, s.rows, now) then changed = true end
   end
   -- anuncio que saiu da lista sem o addon ver (cancelou/expirou/vendeu)
   for aid, a in pairs(DB.auctions) do
@@ -991,7 +1064,7 @@ end)
 
 NS.LedgerAdd = LedgerAdd
 NS.DAY = DAY
-NS.MAIL_DELAY = MAIL_DELAY
+NS.MailTime = MailTime
 NS.IdForName = IdForName
 NS.Net = Net
 NS.RequestOwned = RequestOwned

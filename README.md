@@ -44,7 +44,10 @@ pesquisa automática do próprio addon), e guarda isso entre sessões.
      OUTROS e MINHAS COMPRAS) que está abaixo da média de 7 dias agora,
      sem ser queda do mercado; mais lucro total primeiro (ver item 11);
    - **ESSÊNCIAS**: arbitragem entre Lesser e Greater (comprar uma forma e
-     vender na outra);
+     vender na outra). Se o preço do que você vende está 20% ou mais acima
+     da média de 7 dias (alguém comprou todo o barato), a linha ganha
+     `pico +X%` em âmbar e o tooltip mostra o resultado se o preço voltar
+     pra média: o lucro do momento pode sumir quando os vendedores voltam;
    - **TECIDOS -> BOLT**: tecido cru em Bolt (Tailoring);
    - **COMPRAR PRA DESENCANTAR**: equipamento verde ou azul visto no
      leilão nas últimas 24 h cujo preço está abaixo do valor do desencanto
@@ -371,12 +374,15 @@ Mortar`) não entra, porque não faz item novo pra vender.
       tamanho do lote. Vários avisos sem quantidade do mesmo anúncio
       aparecem numa linha só (`- N avisos`), com o valor do que falta do
       lote (`ja contado` quando o lote já está todo nas outras vendas
-      dele). Duas vendas parciais do mesmo lote com o mesmo valor se
-      separam pela hora da carta, e a linha da aba Leilões só completa
-      aviso do mesmo anúncio (ou aviso que veio sem número). Aviso cuja
-      carta devia ter chegado há mais de 1 h e não está no correio sai
+      dele). A cada leitura da aba Leilões, cada venda casa com uma linha
+      só do extrato (pelo valor, entre as do mesmo anúncio que ainda
+      esperam a carta): ler a aba de novo não cria outro "a receber", nem
+      quando o jogo repete a hora da carta. A linha da aba Leilões só
+      completa aviso do mesmo anúncio (ou aviso que veio sem número). Aviso
+      cuja carta devia ter chegado há mais de 1 h e não está no correio sai
       sozinho do extrato quando você fecha o correio (o chat avisa); se a
-      carta aparecer depois, ela entra quando você pegar;
+      carta aparecer depois, ela entra quando você pegar. Com mais cartas
+      do que o correio mostra (contadas com ele aberto), não confere;
     - **vendeu** — quando você pega o dinheiro no correio: valor exato da
       nota do leilão (preço de venda menos a taxa, com o comprador). Fica no
       lugar do "a receber", na hora em que achou comprador. Cada comprador de
@@ -606,7 +612,17 @@ Mortar`) não entra, porque não faz item novo pra vender.
       item). Segue as contas do Extrato: venda a caminho do correio conta
       pela estimativa, venda de antes do extrato não conta.
     - **Item** — vale comprar agora? Escolha o item pela busca ou pelos
-      botões < e > (itens com preço guardado, em ordem de nome). Cartões:
+      botões < e >. A busca acha todo item com preço guardado (mesmo
+      antigo): ao digitar, aparece embaixo dela a lista dos que têm o texto
+      no nome (os que começam com ele primeiro, até 8), com o ícone e o
+      preço de agora; clique num deles ou Enter no primeiro. Com o leilão
+      aberto, a última linha da lista pesquisa o texto no leilão (como a
+      busca do próprio leilão) e, no fim, a lista volta com os itens
+      achados — é assim que entra um item que o addon ainda não viu. Nome
+      que o jogo ainda não carregou vem do histórico de preço ou do Extrato,
+      e a lista aberta se atualiza quando o jogo manda o nome. < e > passam
+      pelos itens em ordem de nome (com texto na busca, só pelos que batem,
+      na ordem da lista). Cartões:
       preço de agora (e quanto está acima ou abaixo da média), média de 7
       dias, "compre até" e giro (embaixo, o lote pra anunciar de uma vez: o
       que vende em 12 h). Gráficos: **preço** no tempo (menor anúncio de
@@ -715,8 +731,12 @@ item 3 das funcionalidades.
   (0.20/0.75). Itens raros (azul) usam só a farpa.
 - **Essência Lesser↔Greater**: compara o lucro de comprar 1 Greater e tratar
   como equivalente a 3 Lesser (`p1`) contra comprar 3 Lesser e tratar como 1
-  Greater (`p2`); usa o que der mais lucro. **Isso é só inteligência de
-  mercado** — não existe receita no jogo que converta uma na outra.
+  Greater (`p2`); usa o que der mais lucro. A conversão é feita no próprio
+  jogo (3 Lesser viram 1 Greater e vice-versa), sem receita de profissão.
+  **Pico** (`spike` em `Market`): o preço de agora do que você vende está
+  20% ou mais acima da média de 7 dias, com 2 dias ou mais de média e preço
+  de menos de 1 hora. A linha mostra `pico +X%` e o tooltip refaz a conta
+  vendendo pela média (`SpikeOf`), com PREJUÍZO quando perde.
 - **Tecido → Bolt**: lucro = preço do Bolt (menos taxa) − custo das N
   unidades de tecido cru que entram na receita.
 - **Receitas favoritas** (`RecipeProfit`): custo = soma de cada material
@@ -955,7 +975,7 @@ Todos dividem a tabela `NS`, que o WoW passa pra cada arquivo do addon
 | `Data/Catalog.lua` | `Catalog()` monta as tabelas do catálogo na primeira vez que alguém precisa |
 | `Core/Util.lua` | `GetInfo`, `GetIcon`, `ItemName`, `Money`, `MoneyRounded` (números grandes dos cartões), `MoneyShort` (eixos dos gráficos: 120g, 4.5g, 80s), `SignedMoney` (+/- com cor), `Fee`, `MaxBuy` (o único "compre até": volta por unidade / (1 + margem)), `ProfitFloor` ("lucro acima de"), `Ago`, `Midnight` (meia-noite de N dias atrás), `Pct`, `ProfitLevel` (o único critério de nível do lucro: 10%+ / 3%+), `Color`, `FmtQty`, `Trim1`, `After` (timer) |
 | `Core/Database.lua` | `InitDB`: valores padrão do `FlipFacilDB` e limpeza de dados antigos |
-| `Prices/Prices.lua` | `Price`, `PriceByName`, `SavePrice` (com histórico) e `Market` (média de 7 dias e "compre até" `upTo`, `Observe`, `PruneMarket`) |
+| `Prices/Prices.lua` | `Price`, `PriceByName`, `SavePrice` (com histórico) e `Market` (média de 7 dias, "compre até" `upTo` e pico `spike`; `Observe`, `PruneMarket`) |
 | `Recipes/Recipes.lua` | `GetRecipe`, `FavKey`, `AltView`, `AllRecipes`, `RecipesUsing`, `NameOf`, `NpcPrice`, `ToggleFav` |
 | `Recipes/RecipeCost.lua` | `MatCost` (conta em cadeia: `BuyCost`, `ChainCost`, `Makers`, `CanMake`), `ChainNames`, `OutPrice`, `RecipeProfit` |
 | `Recipes/Professions.lua` | `MyProfessions`, `ProfCounts`, `ProfRead`, `ReadProfession` |
@@ -963,10 +983,10 @@ Todos dividem a tabela `NS`, que o WoW passa pra cada arquivo do addon
 | `Trading/Purchases.lua` | Minhas compras: `RegisterPurchase`, `TargetSell`, `ParseBuyArgs`, `LastBuy` (preço da última compra) |
 | `Trading/Disenchant.lua` | `CanDisenchant` (equipamento verde/azul, menos varinha), `DisenchantValue`, `DisenchantDeals` (itens do leilão que valem mais desencantados) |
 | `Trading/BuyLimits.lua` | preço máximo de compra por uso: `BuyLimits` (revender, Bolt, desencantar, essência) |
-| `Ledger/Ledger.lua` | extrato, registro: `LedgerAdd`; anúncios (hooks em `PostCommodity`/`PostItem`), aviso de venda, compra de item (`PlaceBid`), depósito perdido (`AuctionLost`, `EstimateDeposit`), aba Leilões (`RequestOwned`, `SyncOwned`, `SoldRow`, `ClosestNotice`, `AlreadyTaken`), correio (`RefreshMailCache`, `MatchPending`, `OnTakeMail`, `DropMissing`), fabricação (`RecipeForSpell`, `CheckEssences`, `AddCraft`, `OpenCraftLine`), desencanto (`DisenchantSource`, `LootItems`, `AddDisenchant`), `Prune` |
+| `Ledger/Ledger.lua` | extrato, registro: `LedgerAdd`; anúncios (hooks em `PostCommodity`/`PostItem`), aviso de venda, compra de item (`PlaceBid`), depósito perdido (`AuctionLost`, `EstimateDeposit`), aba Leilões (`RequestOwned`, `SyncOwned`, `SyncSold` — cada venda lida casa com uma linha só: `LinkedSales`, `TakeSameValue`, `NoticeOrNew`, `ClosestNotice`, `AlreadyTaken`, `FillSold`), correio (`RefreshMailCache`, `MatchPending`, `OnTakeMail`, `DropMissing`, `MailTime`: hora prevista da carta), fabricação (`RecipeForSpell`, `CheckEssences`, `AddCraft`, `OpenCraftLine`), desencanto (`DisenchantSource`, `LootItems`, `AddDisenchant`), `Prune` |
 | `Ledger/LedgerStats.lua` | extrato, contas: `Totals` (saldo do período `saldo`; por item, com estoque, lucro realizado `realized`, vendas a caminho — `pendOf`: quanto vale cada "a receber", limitado ao lote — e custo passado do material pro produto e do item desencantado pro que saiu), `PendInfo`, `StockCost`, `LastSale` (última venda do item) |
-| `Report/Report.lua` | `BuildModel` (seções e linhas da janela), `BuildReport` (texto pro chat), `FavRow`, `FlipRow` (MATERIAL BARATO, com `BuyItems` e `MadeItems`), `RecipeTipBody`, coluna `% Custo` (`AddCostPct`), `SetProfit` (lucro, dinheiro e % de uma linha), `RowProfitHour` (lucro por hora de uma linha) |
-| `Report/ChartData.lua` | dados dos gráficos (só lê, não cria frame): `ChartFlow` (resultado por hora/dia e acumulado, com `Totals`), `ChartRealized`, `ChartItemProfit`, `ChartPriceSeries` (histórico e média de cada dia), `ChartBook` (livro de ofertas da última foto), `ChartSalesTiming` (vendas por hora e dia da semana), `ChartOpportunities` e `ChartTopProfitHour` (linhas da janela com giro), `ChartItems`, `CHART_PERIODS`, `ChartPeriod`, `ChartPriceFrom` |
+| `Report/Report.lua` | `BuildModel` (seções e linhas da janela), `BuildReport` (texto pro chat), `FavRow`, `FlipRow` (MATERIAL BARATO, com `BuyItems` e `MadeItems`), `RecipeTipBody`, coluna `% Custo` (`AddCostPct`), `SetProfit` (lucro, dinheiro e % de uma linha), `RowProfitHour` (lucro por hora de uma linha), aviso de pico das ESSÊNCIAS (`SpikeOf`, `SpikeTip`, `ResultText`: lucro com PREJUIZO escrito) |
+| `Report/ChartData.lua` | dados dos gráficos (só lê, não cria frame): `ChartFlow` (resultado por hora/dia e acumulado, com `Totals`), `ChartRealized`, `ChartItemProfit`, `ChartPriceSeries` (histórico e média de cada dia), `ChartBook` (livro de ofertas da última foto), `ChartSalesTiming` (vendas por hora e dia da semana), `ChartOpportunities` e `ChartTopProfitHour` (linhas da janela com giro), `ChartItems` (itens com preço guardado, pra busca), `ChartItemName` (nome do jogo ou guardado), `ChartSearch` (itens que batem com a busca, o melhor primeiro), `CHART_PERIODS`, `ChartPeriod`, `ChartPriceFrom` |
 | `Leveler/LevelerData.lua` | Upar: `LEVEL_ROUTES`, `LEVEL_RECIPES`, `LEVEL_NAMES`, `VENDOR_ITEMS` |
 | `Leveler/LevelerPlan.lua` | Upar: `BuildPlan` (passos, compras e sobras), `UnitCost` (fazer x comprar) |
 | `Scan/Scan.lua` | pesquisa automática: `SECTION_SCAN`, `SCAN_SETS`, `CoverNames`, `BuildQueries`, `StartScan`, `StartScanList`, `StopScan`, `SendNext`, `ScanGotItem` |
@@ -977,13 +997,13 @@ Todos dividem a tabela `NS`, que o WoW passa pra cada arquivo do addon
 | `UI/Theme.lua` | visual comum das janelas: paleta `COLORS` e fontes `FONT`, `Text` (texto que não quebra), `CreateWindow` (fundo, barra de título com a marca, fechar), `Button`/`SetButtonKind` (`primary`, `secondary`, `ghost`, `danger`), `CloseButton`, `ShowTip`/`SimpleTip`, `Card`, `ScrollFrame` (barra fina), `ListArea`/`ListWidth` (lista com rolagem num cartão), listas (`AddInset`, `AddStripe`/`SetStripe`, `AddHover`), cabeçalhos (`StyleSection`, `SectionHeader`), `Segmented` (botões lado a lado), `NavTabs` (abas da barra de título), `EditBox`, `SearchBox`, `StatTile` (cartão de indicador), `Badge`/`SetPctBadge` (selo de %), `LevelColor`, `StylePanel`, `StyleStatusBar`, `Separator` |
 | `UI/AHPanel.lua` | painel embaixo do leilão (base das ajudas na compra e na venda): `CreateAHPanel`, `PlaceUnderAH` (encosta embaixo das abas) |
 | `UI/Tooltip.lua` | linhas no tooltip dos itens (`AddLines`, `OnTooltip`) |
-| `UI/MainWindow.lua` | janela principal (`CreateWindow`, abas `NAV`, cartões `UpdateKPIs`/`BestRow`, busca `Refilter`, `Render`, `RefreshWindow`, `RefreshAll`, `QueueRefresh`, `SetStatus`, `LinkToChat`) |
+| `UI/MainWindow.lua` | janela principal (`CreateWindow`, abas `NAV`, cartões `UpdateKPIs`/`BestRow`, busca `Refilter`, `NameWithWarn` (nome com o aviso âmbar da linha), `Render`, `RefreshWindow`, `RefreshAll`, `QueueRefresh`, `SetStatus`, `LinkToChat`) |
 | `UI/RecipePicker.lua` | janela Receitas (`CreatePicker`, `RefreshPicker`, `RenderPickerRows`, `TogglePicker`) |
 | `UI/Minimap.lua` | botão do minimapa |
 | `UI/LevelerWindow.lua` | janela Upar (`CreateLeveler`, `RefreshLeveler`, `ScanPlan`) |
 | `UI/LedgerWindow.lua` | janela Extrato (`CreateLedger`, `RefreshLedger`, `EntryRow`, `ItemRows`, cartões `RefreshFooter`) |
 | `UI/ChartKit.lua` | kit de gráficos (`ChartKit.New`): cartão com título, legenda e botão Tabela; `Columns` (colunas), `HBars` (barras deitadas, com pedaços e linha de corte), `Lines` (linhas ou degraus no tempo, com linhas de referência), `Scatter` (pontos com eixo log); eixos, dica do mouse (`Hover`, `NearestX`, `NearestXY`) e `SetTable`/`ShowTable` |
-| `UI/ChartsWindow.lua` | janela Gráficos (`CreateCharts`, `Render`, abas `RenderResult`, `RenderItem`, `RenderOpp`, `RenderHours`), `ToggleCharts`, `ShowChartsItem`, `RefreshCharts` |
+| `UI/ChartsWindow.lua` | janela Gráficos (`CreateCharts`, `Render`, abas `RenderResult`, `RenderItem`, `RenderOpp`, `RenderHours`), lista de sugestões da busca de item (`CreateSuggest`, `FillSuggest`, `ScanText`: pesquisar o texto no leilão), `ToggleCharts`, `ShowChartsItem`, `RefreshCharts`, `RefreshChartSearch` (nome de item que chegou do servidor) |
 | `UI/LogExport.lua` | `/ff log` |
 | `UI/SellHelper.lua` | ajuda na hora de anunciar (`Install`, `CurrentSell`, `Competition`, `CostOf`, `Suggest`, `ProfitLine`, `LastBuyLine`, `Deposit`, `EssenceHint`, `LotHint`, `AheadHint`, `LongPostHint`, `Update`) |
 | `UI/BuyHelper.lua` | ajuda na hora de comprar (`CurrentBuy`, `CommodityCost`, `ItemListings`, `LimitsLine`, `StockLine`, `HistoryLine`, `Update`, `ToggleBuyHelper`) |
@@ -997,6 +1017,12 @@ Todos dividem a tabela `NS`, que o WoW passa pra cada arquivo do addon
   pega no cabeçalho, se carrega depois; ou chama `NS.Nome(...)` na hora,
   se carrega antes.
 - Arquivo novo: coloque no `.toc` depois dos arquivos de que ele depende.
+- Limites do Lua do jogo: cada função aceita no máximo 200 variáveis
+  `local` ativas ao mesmo tempo (o arquivo inteiro conta como uma função) e
+  60 upvalues. Passou disso, o arquivo inteiro não carrega, sem aviso claro
+  (a janela dele simplesmente não abre). `UI/ChartsWindow.lua` está perto
+  do limite: a aba Item fica num bloco `do ... end`, e as locais dela somem
+  no fim do bloco.
 
 Veja também o [CHANGELOG.md](CHANGELOG.md) para o histórico de versões e o
 [PENDENCIAS.md](PENDENCIAS.md) para os ajustes encontrados e ainda não feitos.

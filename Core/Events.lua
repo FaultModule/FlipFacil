@@ -8,6 +8,7 @@ NS.OnDBReady(function(db) DB = db end)
 local After, AUCTION_RESULT_EVENTS, CheckCatalog = NS.After, NS.AUCTION_RESULT_EVENTS, NS.CheckCatalog
 local InitDB, QueueImport, QueueRefresh = NS.InitDB, NS.QueueImport, NS.QueueRefresh
 local RefreshAll, RefreshCharts, RefreshPicker = NS.RefreshAll, NS.RefreshCharts, NS.RefreshPicker
+local RefreshChartSearch = NS.RefreshChartSearch
 local SaveVendorPrices = NS.SaveVendorPrices
 local Say, SendNext, SetStatus, ShowWindow = NS.Say, NS.SendNext, NS.SetStatus, NS.ShowWindow
 local IsPickerShown, UnreadProfessionsHint = NS.IsPickerShown, NS.UnreadProfessionsHint
@@ -56,9 +57,11 @@ local function OnMerchant()
   QueueRefresh()
 end
 
--- nome de item que chegou do servidor: atualiza a lista de receitas
+-- nome de item que chegou do servidor: atualiza a lista de receitas e a
+-- busca de item dos graficos
 local function OnItemInfo()
   if IsPickerShown() then QueueRefresh() end
+  RefreshChartSearch()
 end
 
 local HANDLERS = {

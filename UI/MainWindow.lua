@@ -3,7 +3,7 @@ local ADDON_NAME, NS = ...
 local State = NS.State
 local DB
 NS.OnDBReady(function(db) DB = db end)
-local BAD, CLOCK, END, FAV_SORTS, GRAY = NS.BAD, NS.CLOCK, NS.END, NS.FAV_SORTS, NS.GRAY
+local BAD, CLOCK, END, FAV_SORTS, GRAY, MID = NS.BAD, NS.CLOCK, NS.END, NS.FAV_SORTS, NS.GRAY, NS.MID
 local Ago, BuildModel, Color, FmtQty, GetIcon = NS.Ago, NS.BuildModel, NS.Color, NS.FmtQty, NS.GetIcon
 local GetInfo, Midnight, MoneyRounded, RowProfitHour = NS.GetInfo, NS.Midnight, NS.MoneyRounded, NS.RowProfitHour
 local Say, SignedMoney, StartScan, StartScanList = NS.Say, NS.SignedMoney, NS.StartScan, NS.StartScanList
@@ -275,6 +275,11 @@ local function FillValue(b, row)
   end
 end
 
+-- nome da linha com o aviso em ambar ("pico +46%"), quando tem
+local function NameWithWarn(row)
+  return row.name .. (row.warn and ("  " .. MID .. row.warn .. END) or "")
+end
+
 local function FillRow(b, row)
   b.row = row
   if row.icon then
@@ -283,7 +288,7 @@ local function FillRow(b, row)
   else
     b.icon:Hide()
   end
-  b.name:SetText(row.name .. (row.sub and ("  " .. GRAY .. row.sub .. END) or ""))
+  b.name:SetText(NameWithWarn(row) .. (row.sub and ("  " .. GRAY .. row.sub .. END) or ""))
   b.giro:SetText(row.giro or "")
   b.buy:SetText(row.buyText or "")
   FillValue(b, row)
@@ -414,9 +419,9 @@ local function SetBestTile()
   end
   local ph = RowProfitHour(row)
   if ph and ph > 0 then
-    t:Set("Melhor lucro/h", Color(row.pct) .. MoneyRounded(ph) .. "/h" .. END, row.name)
+    t:Set("Melhor lucro/h", Color(row.pct) .. MoneyRounded(ph) .. "/h" .. END, NameWithWarn(row))
   else
-    t:Set("Melhor %", string.format("%s%+.0f%%%s", Color(row.pct), row.pct, END), row.name)
+    t:Set("Melhor %", string.format("%s%+.0f%%%s", Color(row.pct), row.pct, END), NameWithWarn(row))
   end
 end
 
@@ -563,8 +568,12 @@ local function ShowBestTip(self)
     .. "leilao), com preco da ultima hora. Sem venda/h medido, a de maior %.", 1, 1, 1, true)
   if bestRow then
     GameTooltip:AddLine(" ")
-    GameTooltip:AddDoubleLine(bestRow.name, (bestRow.money or "") .. string.format("  %+.0f%%", bestRow.pct),
-      1, 1, 1, 1, 1, 1)
+    GameTooltip:AddDoubleLine(NameWithWarn(bestRow),
+      (bestRow.money or "") .. string.format("  %+.0f%%", bestRow.pct), 1, 1, 1, 1, 1, 1)
+    if bestRow.warn then
+      GameTooltip:AddLine(MID .. "Pico: o preco de venda esta acima da media de 7 dias e o lucro pode sumir quando "
+        .. "ele voltar (a linha mostra o resultado pela media)." .. END, 1, 1, 1, true)
+    end
     if ItemOf(bestRow) then GameTooltip:AddLine("Clique: graficos do item", 0.2, 1, 0.6) end
   end
   GameTooltip:Show()
@@ -628,6 +637,8 @@ end
 local COLS = {
   { "Item", "LEFT", NAME_W, NAME_X, function() return {
     "O item, receita ou conversao de cada linha, separados por secao.",
+    MID .. "pico +46%|r: o lucro depende de vender por um preco 20% ou mais acima da media de 7 dias (alguem "
+      .. "comprou o barato todo). Passe o mouse na linha pra ver o resultado se o preco voltar.",
     "Clique na linha: atualiza o preco e mostra no leilao. Shift+clique: link no chat. Ctrl+clique: graficos.",
     "Clique no titulo da secao: esconde/mostra.",
   } end },

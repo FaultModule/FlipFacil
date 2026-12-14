@@ -233,7 +233,7 @@ end
 
 -- oportunidades de agora: as linhas da janela principal com lucro e giro
 -- medido (sem giro nao da pra por no eixo). { name, id, group, pct, rate,
--- giro (texto), profit (por unidade), profitHour, stale }
+-- giro (texto), profit (por unidade), profitHour, stale, warn (aviso: pico) }
 local function Opportunities()
   local list = {}
   for _, s in ipairs(BuildModel()) do
@@ -243,7 +243,7 @@ local function Opportunities()
         if row.pct and row.rate and row.rate > 0 then
           list[#list + 1] = { name = row.name, id = type(row.link) == "number" and row.link or nil,
             group = group, pct = row.pct, rate = row.rate, giro = row.giro, profit = row.profit,
-            profitHour = RowProfitHour(row), stale = row.stale }
+            profitHour = RowProfitHour(row), stale = row.stale, warn = row.warn }
         end
       end
     end
@@ -262,25 +262,70 @@ local function TopProfitHour(list, n)
   return out
 end
 
--- itens com algum dado pros graficos de item (media de 7 dias, foto do
--- livro de ofertas ou historico de preco), por nome: { id, name }
-local function ChartItems()
-  local histName = {}
+-- nomes ja achados nesta sessao: o jogo pode nao ter o nome na hora (pede
+-- ao servidor) e o historico de preco guarda so as pesquisas mais novas
+local nameCache = {}
+
+-- nome de um item pros graficos: o do jogo ou um guardado (rastreados e,
+-- com saved, historico de preco e extrato). nil = ninguem sabe ainda: o
+-- jogo foi pedir ao servidor e avisa com GET_ITEM_INFO_RECEIVED
+local function ChartItemName(id, saved)
+  local n = nameCache[id] or ItemName(id) or NAMES[id] or (saved and saved[id])
+  nameCache[id] = n
+  return n
+end
+
+-- nomes guardados no historico de preco e no extrato: { [id] = nome }
+local function SavedNames()
+  local names = {}
   for _, h in ipairs(DB.history) do
-    if h.n then histName[h.id] = h.n end
+    if h.n then names[h.id] = h.n end
   end
-  local seen, list = {}, {}
+  for _, e in ipairs(DB.ledger) do
+    if e.id and e.n then names[e.id] = e.n end
+  end
+  return names
+end
+
+-- itens com preco guardado (o de agora, mesmo antigo, a media de 7 dias ou
+-- a foto do livro de ofertas), por nome: { id, name, low = nome em
+-- minusculas }. Item sem nome conhecido entra quando o jogo mandar o nome
+local function ChartItems()
+  local saved, seen, list = SavedNames(), {}, {}
   local function Add(id)
     if seen[id] or type(id) ~= "number" then return end
     seen[id] = true
-    local n = ItemName(id) or NAMES[id] or histName[id]
-    if n then list[#list + 1] = { id = id, name = n } end
+    local n = ChartItemName(id, saved)
+    if n then list[#list + 1] = { id = id, name = n, low = n:lower() } end
   end
+  for id in pairs(DB.prices) do Add(id) end
   for id in pairs(DB.market) do Add(id) end
   for id in pairs(DB.depth) do Add(id) end
-  for id in pairs(histName) do Add(id) end
   table.sort(list, function(a, b) return a.name < b.name end)
   return list
+end
+
+-- itens da lista (ChartItems) com o texto no nome, sem diferenca de
+-- maiusculas: primeiro os que comecam com ele, depois os que tem uma
+-- palavra comecando com ele, depois o resto; por nome dentro de cada
+-- grupo. Texto vazio: a lista toda
+local function ChartSearch(list, text)
+  text = (text or ""):lower()
+  if text == "" then return list end
+  local found = {}
+  for _, it in ipairs(list) do
+    local pos = it.low:find(text, 1, true)
+    if pos then
+      local rank = (pos == 1 and 1) or (it.low:find(" " .. text, 1, true) and 2) or 3
+      found[#found + 1] = { it = it, rank = rank }
+    end
+  end
+  table.sort(found, function(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    return a.it.name < b.it.name
+  end)
+  for i, f in ipairs(found) do found[i] = f.it end
+  return found
 end
 
 NS.CHART_PERIODS = PERIODS
@@ -295,3 +340,5 @@ NS.ChartSalesTiming = SalesTiming
 NS.ChartOpportunities = Opportunities
 NS.ChartTopProfitHour = TopProfitHour
 NS.ChartItems = ChartItems
+NS.ChartItemName = ChartItemName
+NS.ChartSearch = ChartSearch

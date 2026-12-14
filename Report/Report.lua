@@ -6,7 +6,7 @@ local BOLTS, DUSTS, END, ESSENCES, GRAY = NS.BOLTS, NS.DUSTS, NS.END, NS.ESSENCE
 local NAMES, AddSalesLine, Ago = NS.NAMES, NS.AddSalesLine, NS.Ago
 local ChainNames, Color, FavKey, Fee = NS.ChainNames, NS.Color, NS.FavKey, NS.Fee
 local FillNames, FmtQty, GetRecipe, ItemName = NS.FillNames, NS.FmtQty, NS.GetRecipe, NS.ItemName
-local Market, MatCost, Money, NameOf = NS.Market, NS.MatCost, NS.Money, NS.NameOf
+local MID, Market, MatCost, Money, NameOf = NS.MID, NS.Market, NS.MatCost, NS.Money, NS.NameOf
 local NpcPrice, OutPrice, Pct, Price = NS.NpcPrice, NS.OutPrice, NS.Pct, NS.Price
 local RecipeProfit, SalesRate, SalesText = NS.RecipeProfit, NS.SalesRate, NS.SalesText
 local LastBuy, TargetSell = NS.LastBuy, NS.TargetSell
@@ -24,6 +24,8 @@ local DisenchantDeals, MaxBuy, ProfitFloor = NS.DisenchantDeals, NS.MaxBuy, NS.P
 --                  money e o % num selo colorido; os graficos usam profit)
 --   icon, link     itemID do icone e do link no chat (Shift+clique)
 --   stale          preco com mais de 1 hora (icone de relogio)
+--   warn           aviso curto em ambar logo depois do nome ("pico +46%":
+--                  o lucro depende de um preco acima da media de 7 dias)
 --   tip(tt)        monta o tooltip com o detalhe da conta
 --   queries        buscas do clique (a ultima fica na tela do leilao)
 --   fav, watch     itemID que o botao direito tira dos favoritos/OUTROS
@@ -57,6 +59,29 @@ end
 -- janela mostra separadas (money e o selo do %)
 local function SetProfit(row, profit, pct)
   row.pct, row.profit, row.money, row.value = pct, profit, Money(profit), ProfitText(profit, pct)
+end
+
+-- como ProfitText, mas com PREJUIZO escrito quando perde
+local function ResultText(profit, pct)
+  if profit >= 0 then return ProfitText(profit, pct) end
+  return string.format("%sPREJUIZO %s  %.0f%%|r", Color(pct), Money(-profit), pct)
+end
+
+-- o item que voce vende numa linha esta num pico (Market: spike)? qty =
+-- quantas unidades dele a conta vende, cost = o que voce paga agora.
+-- { pct acima da media, med, profit e profitPct vendendo pela media } ou nil
+local function SpikeOf(sellId, qty, cost)
+  local mk = Market(sellId)
+  if not (mk and mk.spike) then return nil end
+  local profit = qty * mk.med * (1 - Fee()) - cost
+  return { pct = mk.diff * 100, med = mk.med, profit = profit, profitPct = Pct(profit, cost) }
+end
+
+-- o pico no tooltip da linha: quanto acima da media e o resultado se o preco voltar
+local function SpikeTip(tt, name, s)
+  tt:AddLine(string.format("%sPico: %s agora %.0f%% acima da media de 7 dias (%s)%s", MID, name, s.pct,
+    Money(s.med), END), 1, 1, 1, true)
+  tt:AddDoubleLine("Se voltar pra media:", ResultText(s.profit, s.profitPct), 1, 0.82, 0, 1, 1, 1)
 end
 
 -- lucro por hora possivel de uma linha: lucro por unidade x vendas por
@@ -439,7 +464,7 @@ function BuildModel()
     local lname, gname = NAMES[e[2]], NAMES[e[3]]
     local row = { name = e[1], icon = e[3], link = e[3], value = NO_PRICE, queries = { e[1] .. " Essence" },
       giroItem = e[3] }
-    local how, profit
+    local how, profit, spike
     if l and g then
       local p1 = 3 * l * (1 - fee) - g   -- Greater -> 3 Lesser
       local p2 = g * (1 - fee) - 3 * l   -- 3 Lesser -> Greater
@@ -452,8 +477,12 @@ function BuildModel()
       row.icon, row.link = buy, buy
       row.giroItem = (buy == e[3]) and e[2] or e[3] -- giro de quem voce vende
       row.queries[2] = Exact(NAMES[buy]) -- o que comprar fica na tela do leilao
-      row.line1 = string.format("  %s: %s%s  %s (%.0f%%)%s%s",
-        e[1], Color(row.pct), how, Money(profit), row.pct, END, StaleTag(ls, gs))
+      -- vende 1 Greater (comprou 3 Lesser) ou 3 Lesser (comprou 1 Greater)
+      spike = SpikeOf(row.giroItem, (buy == e[2]) and 1 or 3, cost)
+      if spike then row.warn = string.format("pico +%.0f%%", spike.pct) end
+      row.line1 = string.format("  %s: %s%s  %s (%.0f%%)%s%s%s",
+        e[1], Color(row.pct), how, Money(profit), row.pct, END, StaleTag(ls, gs),
+        row.warn and ("  " .. MID .. row.warn .. END) or "")
       row.line2 = GRAY .. "      Greater " .. Money(g) .. "   |   3 Lesser " .. Money(3 * l) .. END
     else
       row.line1 = "  " .. e[1] .. ": " .. NO_PRICE
@@ -466,6 +495,7 @@ function BuildModel()
         tt:AddDoubleLine(how .. " (taxa " .. (DB.fee or 0) .. "%):", ProfitText(profit, row.pct),
           1, 0.82, 0, 1, 1, 1)
       end
+      if spike then SpikeTip(tt, (row.giroItem == e[3]) and gname or lname, spike) end
       AddSalesLine(tt, row.giroItem)
     end
     row.rate, row.giro = SalesRate(row.giroItem), SalesText(SalesRate(row.giroItem))

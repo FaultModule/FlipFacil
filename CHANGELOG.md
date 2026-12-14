@@ -440,7 +440,7 @@ Mageweave Bag`, que segue favoritada por padrão), que ficam só de
     usa o mesmo número de anúncio na linha vendida de outra venda parcial;
     o addon sobrescrevia a quantidade e o valor da primeira (12 Strange
     Dust viraram 9, 20 Campfire viraram 4). Agora valor diferente vira
-    outra venda (`SoldRow` em `Ledger/Ledger.lua`).
+    outra venda (`SoldRow`, hoje `SyncSold`, em `Ledger/Ledger.lua`).
   - **Carta de várias vendas não sai mais do lucro por causa de aviso
     velho**: ao juntar os "a receber" que uma carta paga, os de antes do
     extrato entravam primeiro (eram os mais antigos) e a venda inteira
@@ -507,11 +507,12 @@ Mageweave Bag`, que segue favoritada por padrão), que ficam só de
     5 min (`DisenchantSource`).
   - **Venda casada com o aviso de outro leilão**: a linha da aba Leilões só
     completa aviso do mesmo anúncio ou aviso que veio sem número
-    (`SoldRow`, `ClosestNotice`).
-  - **Vendas parciais iguais do mesmo lote** (mesma quantidade e valor) se
-    separam pela hora da carta (`mailAt`, que agora fica na venda), e a
-    carta pega antes de o addon ler a aba Leilões não volta como "a
-    receber" (`SameSale`, `AlreadyTaken`).
+    (`NoticeOrNew`, `ClosestNotice`).
+  - **Vendas parciais iguais do mesmo lote** (mesma quantidade e valor) não
+    viram uma venda só, e a carta pega antes de o addon ler a aba Leilões
+    não volta como "a receber" (`AlreadyTaken`). A separação pela hora da
+    carta (`SameSale`) foi trocada depois: ver **Extrato — a mesma venda
+    contada várias vezes**, mais abaixo.
   - **Avisos sem quantidade do mesmo anúncio numa linha só** na janela
     Extrato (`- N avisos`), com o valor do que falta do lote, ou "já
     contado". Antes cada aviso aparecia com o valor do lote inteiro (27
@@ -614,6 +615,71 @@ Mageweave Bag`, que segue favoritada por padrão), que ficam só de
     `Midnight` (meia-noite de N dias atrás), `Trim1`.
   - `Report/Report.lua`: `SetProfit` (lucro, dinheiro e % de uma linha) e
     `RowProfitHour` (lucro por hora de uma linha).
+- **Extrato — a mesma venda contada várias vezes** (`Ledger/Ledger.lua`):
+  neste cliente, o tempo até a carta chegar (`timeLeftSeconds`) das linhas
+  "Sold" da aba Leilões muitas vezes volta perto de 1 h a cada leitura, em
+  vez de diminuir. Como a venda era reconhecida pela hora da carta
+  (`SameSale`), cada leitura virava mais um "a receber": a venda de 20
+  Greater Mystic Essence (7g 03s) apareceu como 76 (26g 71s). Agora, a
+  cada leitura, as vendas de um anúncio casam uma a uma, pelo valor, com
+  as linhas dele que ainda esperam a carta (`SyncSold`, `LinkedSales`,
+  `TakeSameValue`); só o que sobra vai pro aviso de venda dele ou vira
+  venda nova (`NoticeOrNew`). A hora da carta só anda pra trás
+  (`FillSold`): uma leitura travada em 1 h não adia mais a carta.
+- **Extrato — "a receber" sem carta não saía**: o correio era contado ao
+  fechar, quando o jogo pode não contar mais as cartas, e a limpeza achava
+  que havia cartas escondidas. Agora a contagem é feita com o correio
+  aberto (`RefreshMailCache`). Os 32 "a receber" sem carta do seu extrato
+  (30 da Greater Mystic Essence, 1 Strange Dust, 1 Lesser Astral Essence)
+  devem sair na próxima vez que você abrir e fechar o correio.
+- `MailTime` publicada (hora prevista da carta de um movimento; sem ela,
+  1 h depois da venda); `NS.MAIL_DELAY` saiu (`UI/LedgerWindow.lua` usa
+  `MailTime`).
+- **Aviso de pico nas ESSÊNCIAS**: quando o preço do que você vende está
+  20% ou mais acima da média de 7 dias (com 2 dias ou mais de média e
+  preço de menos de 1 hora), a linha mostra `pico +X%` em âmbar e o tooltip
+  mostra o resultado se o preço voltar pra média (com `PREJUIZO` quando
+  perde). Ex.: Greater Mystic Essence a 37s logo depois de alguém comprar
+  todo o barato, com média de 25s 33c — a conversão dava lucro pelo preço
+  do momento e prejuízo pela média. Aparece também no cartão da melhor
+  oportunidade, no `/ff chat`, na dica do gráfico lucro × giro e na ajuda
+  da coluna Item (`spike` em `Market`, `Prices/Prices.lua`; `SpikeOf`,
+  `SpikeTip` e `ResultText` em `Report/Report.lua`; `NameWithWarn` em
+  `UI/MainWindow.lua`; campo `warn` nas linhas e em `Opportunities`,
+  `Report/ChartData.lua`).
+- **Gráficos — busca de item com lista de sugestões** (`UI/ChartsWindow.lua`):
+  - Antes, digitar mostrava só o primeiro item que batia, sem lista e sem
+    aviso quando nada batia. Agora aparece embaixo da busca a lista dos
+    itens com o texto no nome (os que começam com ele primeiro, até 8), com
+    ícone e preço de agora; clique num deles ou Enter no primeiro. O item
+    da tela só muda ao escolher (`CreateSuggest`, `FillSuggest`, `PickFirst`).
+  - Com o leilão aberto, a última linha pesquisa o texto no leilão, como a
+    busca do próprio leilão; no fim, a lista volta com os itens achados
+    (`ScanText`). É o jeito de achar item que o addon ainda não viu. Sem
+    nenhum item, a lista diz por quê (nenhum item com preço guardado, abra
+    o leilão ou espere a pesquisa atual).
+  - A busca acha todo item com preço guardado (`DB.prices`: 4,5 mil itens
+    no seu arquivo), e não só os com preço nos últimos 7 dias (1,5 mil).
+    Nome que o jogo ainda não carregou vem do histórico de preço ou do
+    Extrato; quando o jogo manda o nome, a lista aberta se atualiza
+    (`GET_ITEM_INFO_RECEIVED` → `RefreshChartSearch`, em `Core/Events.lua`).
+    O nome no alto da aba e o botão **Pesquisar** também usam esse nome
+    (antes, sem o nome no jogo, apareciam "item 12345" e a pesquisa ia com
+    esse texto). `ChartItems`, `ChartItemName` e `ChartSearch` em
+    `Report/ChartData.lua`.
+  - < e >: com texto na busca, passam pelos itens na ordem da lista de
+    sugestões.
+  - `StartScanList` (`Scan/Scan.lua`): `section.done` vale em qualquer tipo
+    de pesquisa (o comentário só falava da seção).
+  - **Correção: a janela Gráficos não abria** depois desta mudança. O
+    `UI/ChartsWindow.lua` passou de 200 variáveis `local` ativas no nível de
+    cima (chegou a 209; o Lua do jogo não aceita mais que 200 numa função, e
+    o arquivo inteiro conta como uma). Com isso o arquivo inteiro não
+    carregava, e a aba Gráficos ficava sem ação. Agora a aba Item fica num
+    bloco `do ... end` (as constantes, o estado e as funções só dela foram
+    pra dentro; ficam no topo só `RenderItem`, `CreateItemPage`,
+    `RefreshSuggest`, `searchBox`, `suggest` e `searchDirty`, que outras
+    partes usam). O pico caiu pra 182, sem mudar o que a janela faz.
 
 ## 1.1
 
