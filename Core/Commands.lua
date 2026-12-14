@@ -10,7 +10,7 @@ local RefreshSellHelper, RefreshWindow = NS.RefreshSellHelper, NS.RefreshWindow
 local RegisterPurchase, ResetWindowPosition = NS.RegisterPurchase, NS.ResetWindowPosition
 local Say, ShowExportWindow = NS.Say, NS.ShowExportWindow
 local ShowPicker, ShowWindow, StartScan = NS.ShowPicker, NS.ShowWindow, NS.StartScan
-local TargetSell, ToggleBuyHelper = NS.TargetSell, NS.ToggleBuyHelper
+local TargetSell, ToggleBuyHelper, ToggleCharts = NS.TargetSell, NS.ToggleBuyHelper, NS.ToggleCharts
 local ToggleFav, ToggleLedger = NS.ToggleFav, NS.ToggleLedger
 local ToggleLeveler, TogglePicker, ToggleWindow = NS.ToggleLeveler, NS.TogglePicker, NS.ToggleWindow
 local UpdateMinimapButton = NS.UpdateMinimapButton
@@ -108,13 +108,16 @@ local function Help()
   Say("  /ff  - abre/fecha a janela")
   Say("  /ff pesquisar  - pesquisa todos os itens (com o leilao aberto)")
   Say("  /ff pesquisar fav  - pesquisa so os itens dos favoritos")
-  Say("  /ff pesquisar essencias|tecidos|pos|compras|outros|media  - atualiza so aquela secao")
+  Say("  /ff pesquisar essencias|tecidos|pos|compras|outros|barato  - atualiza so aquela secao "
+    .. "(barato = MATERIAL BARATO)")
   Say("  /ff receitas  - receitas de todas as profissoes + ervas, minerios, couros e peixes "
     .. "(Pesquisar lista ve o lucro)")
   Say("  /ff fav [item]  - (des)favorita a receita do item (ex: um minerio); erva e afins: acompanha o preco")
   Say("  /ff receita [Produto] = 2 [Material] 1 [Outro]  - cria receita na mao")
   Say("  /ff upar  - quanto custa upar uma profissao ate 300 (rota, lista de compras)")
   Say("  /ff extrato  - quanto gastou, quanto voltou das vendas e o saldo (verde/vermelho)")
+  Say("  /ff graficos  - graficos: resultado por dia, lucro por item, preco e livro de ofertas, lucro x giro, "
+    .. "horarios de venda")
   Say("  /ff limparextrato  - apaga o extrato e conta do zero a partir de agora")
   Say("  /ff limparreceitas  - apaga as receitas importadas (favoritos ficam)")
   Say("  /ff chat  - mostra o relatorio no chat")
@@ -148,12 +151,13 @@ SlashCmdList.FLIPFACIL = function(msg)
     local what = ({
       [""] = "tudo", tudo = "tudo", fav = "favoritos", favoritos = "favoritos",
       essencias = "ess", essencia = "ess", tecidos = "bolt", tecido = "bolt", bolt = "bolt",
-      pos = "dust", po = "dust", compras = "buy", outros = "watch", media = "flip", flip = "flip",
+      pos = "dust", po = "dust", compras = "buy", outros = "watch", flip = "flip",
+      barato = "flip", material = "flip", media = "flip", -- media: nome antigo da secao
     })[arg:lower():match("^%S*")]
     if what then
       ShowWindow() StartScan(what)
     else
-      Say("uso: /ff pesquisar [fav | essencias | tecidos | pos | compras | outros | media]")
+      Say("uso: /ff pesquisar [fav | essencias | tecidos | pos | compras | outros | barato]")
     end
   elseif cmd == "receitas" then
     TogglePicker()
@@ -170,6 +174,8 @@ SlashCmdList.FLIPFACIL = function(msg)
     ToggleLeveler()
   elseif cmd == "extrato" then
     ToggleLedger()
+  elseif cmd == "graficos" or cmd == "grafico" or cmd == "charts" then
+    ToggleCharts()
   elseif cmd == "limparextrato" then
     -- comeca do zero. Venda que ja tinha comprador (dinheiro a caminho) fica
     -- marcada: quando o dinheiro chegar, aparece mas nao conta no saldo (o

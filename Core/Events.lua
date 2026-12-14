@@ -7,7 +7,8 @@ local DB
 NS.OnDBReady(function(db) DB = db end)
 local After, AUCTION_RESULT_EVENTS, CheckCatalog = NS.After, NS.AUCTION_RESULT_EVENTS, NS.CheckCatalog
 local InitDB, QueueImport, QueueRefresh = NS.InitDB, NS.QueueImport, NS.QueueRefresh
-local RefreshAll, RefreshPicker, SaveVendorPrices = NS.RefreshAll, NS.RefreshPicker, NS.SaveVendorPrices
+local RefreshAll, RefreshCharts, RefreshPicker = NS.RefreshAll, NS.RefreshCharts, NS.RefreshPicker
+local SaveVendorPrices = NS.SaveVendorPrices
 local Say, SendNext, SetStatus, ShowWindow = NS.Say, NS.SendNext, NS.SetStatus, NS.ShowWindow
 local IsPickerShown, UnreadProfessionsHint = NS.IsPickerShown, NS.UnreadProfessionsHint
 local UpdateMinimapButton = NS.UpdateMinimapButton
@@ -19,7 +20,7 @@ local function OnAddonLoaded(name)
   NS.SetDB(InitDB())
   Say("carregado. /ff abre a janela, /ff ajuda mostra os comandos.")
   if not NS.catalog then
-    Say("|cffff4040o catalogo de receitas (Catalogo.lua) nao carregou:|r feche e abra o jogo de novo "
+    Say("|cffef5350o catalogo de receitas (Catalogo.lua) nao carregou:|r feche e abra o jogo de novo "
       .. "(arquivo novo do addon nao entra com /reload).")
   end
   UpdateMinimapButton()
@@ -39,6 +40,7 @@ local function OnAuctionHouseShow()
   SetStatus("") -- limpa mensagem antiga; o status normal aparece no refresh
   ShowWindow()
   RefreshPicker() -- liga o "Pesquisar lista" se a janela de receitas estiver aberta
+  RefreshCharts() -- e o "Pesquisar" da aba Item dos graficos
 end
 
 local function OnAuctionHouseClosed()

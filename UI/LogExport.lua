@@ -30,19 +30,17 @@ local function CreateExportWindow()
   exportWin = f
   f:SetPoint("CENTER")
 
-  local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", 14, -38)
-  scroll:SetPoint("BOTTOMRIGHT", -32, 14)
-  Theme.AddInset(f, scroll)
-
-  local edit = CreateFrame("EditBox", nil, scroll)
-  edit:SetMultiLine(true)
-  edit:SetFontObject(ChatFontNormal)
-  edit:SetWidth(460)
-  edit:SetAutoFocus(false)
-  edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-  scroll:SetScrollChild(edit)
-  exportBox = edit
+  -- o texto todo num campo de varias linhas, dentro da rolagem
+  Theme.ListArea(f, nil, Theme.TOP, 12, function(scroll, w)
+    local edit = CreateFrame("EditBox", nil, scroll)
+    edit:SetMultiLine(true)
+    edit:SetFontObject(Theme.FONT.body)
+    edit:SetWidth(w)
+    edit:SetAutoFocus(false)
+    edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    exportBox = edit
+    return edit
+  end)
 end
 
 local function ShowExportWindow()

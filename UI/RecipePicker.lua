@@ -31,6 +31,13 @@ local pickerUses = {}     -- itemID -> em quantas receitas da lista e material
 local SHOW_MODES = { "todas", "favoritas", "aprendidas" }
 local SORT_MODES = { "%", "ouro", "giro", "nome" }
 local PICK_W = 600
+local PICK_H = 490
+local LIST_W = Theme.ListWidth(PICK_W)
+local INFO_Y = Theme.TOP + 32      -- contagem e dica, acima da lista
+local LIST_TOP = INFO_Y + 18
+local LIST_BOTTOM = 62             -- faixa "Suas profissoes" e botoes embaixo
+local ICON_CROP = 0.08
+local COLORS = Theme.COLORS
 local PICK_POOL = 22 -- linhas criadas: so as que cabem na tela (rolar troca o conteudo)
 local MAX_LIST_QUERIES = 200
 local MAX_MARK_ALL = 300 -- "Marcar todas" de uma vez (uma profissao inteira cabe)
@@ -204,18 +211,16 @@ local function CreatePickerRow(i)
   b.icon = b:CreateTexture(nil, "ARTWORK")
   b.icon:SetSize(16, 16)
   b.icon:SetPoint("LEFT", 20, 0)
+  b.icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
   -- x = distancia da esquerda; sem x, encosta na direita (rightOfs)
   local function Col(x, w, justify, rightOfs)
-    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local fs = Theme.Text(b, "body", justify, w)
     if x then fs:SetPoint("LEFT", x, 0) else fs:SetPoint("RIGHT", -(rightOfs or 4), 0) end
-    fs:SetWidth(w)
-    fs:SetJustifyH(justify)
-    if fs.SetWordWrap then fs:SetWordWrap(false) end
     return fs
   end
   b.name = Col(40, 190, "LEFT")
   b.mats = Col(236, 120, "LEFT")
-  b.mats:SetTextColor(0.6, 0.6, 0.6)
+  Theme.TextColor(b.mats, COLORS.text2)
   b.giro = Col(nil, 60, "RIGHT", 138)
   b.profit = Col(nil, 130, "RIGHT")
   b:SetScript("OnClick", function(self)
@@ -242,7 +247,7 @@ local function FillPickerRow(b, row)
   b.giro:SetText(SalesText(row.rate, row.hours))
   if r.gather then
     b.name:SetText(row.name)
-    b.name:SetTextColor(1, 1, 1)
+    Theme.TextColor(b.name, COLORS.text)
     local n = pickerUses[r.out]
     b.mats:SetText(n and ("coleta: usado em " .. n) or "item de coleta")
     b.profit:SetText(row.price and (GRAY .. "preco " .. END .. Money(row.price)) or (GRAY .. "sem preco" .. END))
@@ -250,8 +255,7 @@ local function FillPickerRow(b, row)
   end
   b.name:SetText(row.name .. (r.made ~= 1 and (" x" .. FmtQty(r.made)) or ""))
   -- receita importada que nenhum personagem seu aprendeu: nome mais apagado
-  if r.src == "jogo" and not r.learned then b.name:SetTextColor(0.7, 0.7, 0.7)
-  else b.name:SetTextColor(1, 1, 1) end
+  Theme.TextColor(b.name, (r.src == "jogo" and not r.learned) and COLORS.text2 or COLORS.text)
   local mats = {}
   for _, m in ipairs(r.mats) do mats[#mats + 1] = FmtQty(m.q) .. " " .. NameOf(m.id, m.n) end
   b.mats:SetText(table.concat(mats, " + "))
@@ -303,7 +307,7 @@ local function RefreshProfStrip()
     end
     b.prof, b.read, b.count = p, ProfRead(p.name, counts), counts[p.name] or 0
     local visible = b.read and (p.name .. ": " .. b.count) or ("Ler " .. p.name)
-    b:SetText(b.read and visible or ("|cff00ff00" .. visible .. "|r"))
+    b:SetText(b.read and visible or ("|cff26a69a" .. visible .. "|r"))
     local fs = b.GetFontString and b:GetFontString()
     local w = fs and fs.GetStringWidth and fs:GetStringWidth()
     b:SetWidth(math.max(70, ((w and w > 0) and w or #visible * 6.5) + 24))
@@ -423,23 +427,21 @@ end
 
 local function CreatePicker()
   if picker then return end
-  local f = Theme.CreateWindow({ name = "FlipFacilRecipesFrame", width = PICK_W, height = 490,
+  local f = Theme.CreateWindow({ name = "FlipFacilRecipesFrame", width = PICK_W, height = PICK_H,
     title = "Receitas favoritas", escClose = true })
   picker = f
   f:Hide()
   f:SetPoint("CENTER")
 
-  local okS, sb = pcall(CreateFrame, "EditBox", "FlipFacilRecipesSearch", f, "SearchBoxTemplate")
-  if not okS then sb = CreateFrame("EditBox", "FlipFacilRecipesSearch", f, "InputBoxTemplate") end
+  local sb = Theme.SearchBox(f, { name = "FlipFacilRecipesSearch", width = 170, height = 24,
+    placeholder = "Buscar receita ou material", onChange = function() RefreshPicker(true) end,
+    tipTitle = "Buscar", tip = "Filtra a lista pelo nome do produto ou de um material." })
   pickerSearch = sb
-  sb:SetSize(170, 20)
-  sb:SetPoint("TOPLEFT", 20, -38)
-  sb:SetAutoFocus(false)
-  sb:HookScript("OnTextChanged", function() RefreshPicker(true) end)
+  sb:SetPoint("TOPLEFT", Theme.MARGIN, -Theme.TOP)
 
   -- botoes de filtro: clique esquerdo avanca, direito volta
   local function CycleButton(w, anchor, gap, onCycle, tipText)
-    local btn = Theme.Button(f, nil, w)
+    local btn = Theme.Button(f, nil, w, 24)
     btn:SetPoint("LEFT", anchor, "RIGHT", gap, 0)
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:SetScript("OnClick", function(_, button)
@@ -471,33 +473,24 @@ local function CreatePicker()
   end, "Ordenar por lucro em %, lucro em ouro, giro (vendas/h) ou nome")
 
   -- contagem e dica, numa linha so acima da lista
-  pickerInfo = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  pickerInfo:SetPoint("TOPLEFT", 16, -66)
-  pickerInfo:SetPoint("RIGHT", f, "RIGHT", -14, 0)
-  pickerInfo:SetJustifyH("LEFT")
-  if pickerInfo.SetWordWrap then pickerInfo:SetWordWrap(false) end
+  pickerInfo = Theme.Text(f, "small", "LEFT")
+  pickerInfo:SetPoint("TOPLEFT", Theme.MARGIN + 2, -INFO_Y)
+  pickerInfo:SetPoint("TOPRIGHT", -Theme.MARGIN, -INFO_Y)
 
-  local scroll = CreateFrame("ScrollFrame", "FlipFacilRecipesScroll", f, "UIPanelScrollFrameTemplate")
-  pickerScroll = scroll
-  scroll:SetPoint("TOPLEFT", 12, -82)
-  scroll:SetPoint("BOTTOMRIGHT", -30, 66)
-  Theme.AddInset(f, scroll)
-  pickerChild = CreateFrame("Frame", nil, scroll)
-  pickerChild:SetSize(PICK_W - 42, ROW_H)
-  scroll:SetScrollChild(pickerChild)
-  -- rolar (roda do mouse ou barra) troca o conteudo das linhas
+  local scroll, child = Theme.ListArea(f, "FlipFacilRecipesScroll", LIST_TOP, LIST_BOTTOM)
+  pickerScroll, pickerChild = scroll, child
+  pickerChild:SetSize(LIST_W, ROW_H)
+  -- rolar (roda do mouse ou barra) troca o conteudo das linhas: os dois
+  -- passam pelo SetVerticalScroll, que avisa o OnVerticalScroll
   scroll:HookScript("OnVerticalScroll", RenderPickerRows)
-  local bar = scroll.ScrollBar
-  if type(bar) ~= "table" then bar = _G["FlipFacilRecipesScrollScrollBar"] end
-  if type(bar) == "table" and bar.HookScript then bar:HookScript("OnValueChanged", RenderPickerRows) end
 
   -- faixa "Suas profissoes" (botoes criados no RefreshProfStrip)
-  profLabel = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-  profLabel:SetPoint("BOTTOMLEFT", 14, 44)
+  profLabel = Theme.Text(f, "small", "LEFT")
+  profLabel:SetPoint("BOTTOMLEFT", Theme.MARGIN + 2, 42)
 
   -- pesquisa no leilao os precos de tudo que esta na lista
   listBtn = Theme.Button(f, "Pesquisar lista", 130, nil, true)
-  listBtn:SetPoint("BOTTOMRIGHT", -14, 9)
+  listBtn:SetPoint("BOTTOMRIGHT", -Theme.MARGIN, 10)
   listBtn:SetScript("OnClick", function() ScanPickerList() end)
   listBtn:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -511,7 +504,7 @@ local function CreatePicker()
 
   -- marca/desmarca de uma vez tudo que esta na lista
   favAllBtn = Theme.Button(f, nil, 170)
-  favAllBtn:SetPoint("BOTTOMLEFT", 14, 9)
+  favAllBtn:SetPoint("BOTTOMLEFT", Theme.MARGIN, 10)
   favAllBtn:SetScript("OnClick", ToggleAllFavs)
   favAllBtn:SetScript("OnEnter", function(self)
     local unmark = AllListFav()

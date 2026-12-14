@@ -27,6 +27,7 @@ Trading\BuyLimits.lua
 Ledger\Ledger.lua
 Ledger\LedgerStats.lua
 Report\Report.lua
+Report\ChartData.lua
 Leveler\LevelerData.lua
 Leveler\LevelerPlan.lua
 
@@ -46,6 +47,8 @@ UI\RecipePicker.lua
 UI\Minimap.lua
 UI\LevelerWindow.lua
 UI\LedgerWindow.lua
+UI\ChartKit.lua
+UI\ChartsWindow.lua
 UI\LogExport.lua
 UI\SellHelper.lua
 UI\BuyHelper.lua

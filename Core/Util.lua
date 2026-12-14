@@ -26,6 +26,39 @@ local function Money(copper)
   return neg and ("-" .. s) or s
 end
 
+-- dinheiro arredondado pros numeros grandes (cartoes de indicador): de
+-- 100g pra cima so ouro, de 1g pra cima sem o cobre
+local function MoneyRounded(copper)
+  if not copper then return "?" end
+  local a = math.abs(copper)
+  local unit = (a >= 1000000 and 10000) or (a >= 10000 and 100) or 1
+  return Money(math.floor(copper / unit + 0.5) * unit)
+end
+
+-- "4.5" sem o ".0" final
+local function Trim1(v)
+  return (string.format("%.1f", v):gsub("%.0$", ""))
+end
+
+-- dinheiro curto, sem icones, pros eixos dos graficos: 120g, 4.5g, 80s, 12c
+local function MoneyShort(copper)
+  local sign = copper < 0 and "-" or ""
+  local a = math.abs(copper)
+  if a >= 100000 then return sign .. math.floor(a / 10000 + 0.5) .. "g" end
+  if a >= 10000 then return sign .. Trim1(a / 10000) .. "g" end
+  if a >= 100 then return sign .. math.floor(a / 100 + 0.5) .. "s" end
+  return sign .. math.floor(a + 0.5) .. "c"
+end
+
+-- "+1g 20s" verde ou "-1g 20s" vermelho; perto de zero, cinza. approx =
+-- "~" na frente (tem estimativa); fmt = Money (padrao) ou MoneyRounded
+local function SignedMoney(v, approx, fmt)
+  fmt = fmt or Money
+  if not v or math.abs(v) < 0.5 then return NS.GRAY .. fmt(0) .. NS.END end
+  return (v > 0 and NS.GOOD or NS.BAD) .. (approx and "~" or "") .. (v > 0 and "+" or "-")
+    .. fmt(math.abs(v)) .. NS.END
+end
+
 -- versao sem cores/texturas, para exportar em CSV
 local function MoneyPlain(copper)
   if not copper then return "" end
@@ -72,15 +105,31 @@ local function Ago(t)
   return "ha " .. math.floor(d / 86400) .. " d"
 end
 
+-- meia-noite (hora local) de n dias atras (0 = hoje). t = contar a partir
+-- desse momento (nil = agora)
+local function Midnight(daysAgo, t)
+  local d = date("*t", t)
+  d.day, d.hour, d.min, d.sec = d.day - (daysAgo or 0), 0, 0, 0
+  return time(d)
+end
+
 local function Pct(profit, cost)
   if not cost or cost <= 0 then return 0 end
   return profit / cost * 100
 end
 
+-- nivel de um resultado em % (o mesmo criterio em todo o addon): "good" =
+-- 10% ou mais, "mid" = 3% ou mais, "bad" = abaixo disso. Color da a cor de
+-- texto; a tela (UI/Theme.lua) usa o nivel pros selos
+local function ProfitLevel(pct)
+  if pct >= 10 then return "good" end
+  if pct >= 3 then return "mid" end
+  return "bad"
+end
+
+local LEVEL_HEX = { good = NS.GOOD, mid = NS.MID, bad = NS.BAD }
 local function Color(pct)
-  if pct >= 10 then return "|cff00ff00" end
-  if pct >= 3 then return "|cffffff00" end
-  return "|cffff4040"
+  return LEVEL_HEX[ProfitLevel(pct)]
 end
 
 -- quantidade sem casa decimal quando for inteira (1, 2, 1.5)
@@ -97,7 +146,13 @@ NS.GetInfo = GetInfo
 NS.GetIlvl = GetIlvl
 NS.GetIcon = GetIcon
 NS.Money = Money
+NS.MoneyRounded = MoneyRounded
+NS.MoneyShort = MoneyShort
+NS.Trim1 = Trim1
+NS.SignedMoney = SignedMoney
 NS.MoneyPlain = MoneyPlain
+NS.Midnight = Midnight
+NS.ProfitLevel = ProfitLevel
 NS.Fee = Fee
 NS.MaxBuy = MaxBuy
 NS.ProfitFloor = ProfitFloor

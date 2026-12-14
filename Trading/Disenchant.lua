@@ -92,5 +92,6 @@ local function DisenchantDeals()
   return deals
 end
 
+NS.CanDisenchant = CanDisenchant
 NS.DisenchantValue = DisenchantValue
 NS.DisenchantDeals = DisenchantDeals

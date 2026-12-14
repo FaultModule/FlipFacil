@@ -53,7 +53,7 @@ Leia antes de começar e confira no fim.
   várias coisas vira funções menores.
 - Sem código repetido: lógica usada em dois lugares vira uma função (ex.:
   `ProfitLine` serve às duas linhas de lucro da ajuda na hora de anunciar;
-  `LastBuy` serve à coluna "% Compra" e à tela de venda).
+  `StockCostIn` serve à coluna "% Custo" e, pela `StockCost`, à tela de venda).
 - Uma conta mora num lugar só, no módulo de lógica dono do assunto (ex.:
   preço da última compra em `Trading/Purchases.lua`, não no relatório).
 - Eventos: cada módulo registra os eventos que são dele. `Core/Events.lua`

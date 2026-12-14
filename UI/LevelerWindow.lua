@@ -14,6 +14,11 @@ local Theme = NS.Theme
 local ToggleLeveler, RefreshLeveler
 
 local LEV_W = 560
+local LIST_W = Theme.ListWidth(LEV_W)
+local HEAD_H = 22
+local LIST_TOP = Theme.TOP + 32 -- abaixo da profissao e dos niveis
+local LIST_BOTTOM = 76          -- rodape: botoes, custo e sobras
+local ICON_CROP = 0.08
 local ICON_Q = "Interface\\Icons\\INV_Misc_QuestionMark"
 local NO_PRICE = GRAY .. "sem preco" .. END
 local lev, levChild, levProfBtn, levFrom, levTo, levInfo, levLeft, levScanBtn, levReadBtn
@@ -43,7 +48,7 @@ local function CostText(cost, missing, npcMissing)
   if not missing and not npcMissing then return Money(cost) end
   local t = cost > 0 and Money(cost) or ""
   if missing then t = t .. (t ~= "" and " + " or "") .. NO_PRICE end
-  if npcMissing then t = t .. (t ~= "" and " + " or "") .. "|cffffff00vendedor|r" end
+  if npcMissing then t = t .. (t ~= "" and " + " or "") .. "|cffe3b341vendedor|r" end
   return t
 end
 
@@ -52,10 +57,10 @@ local function StepRow(s, prof)
   local r = s.r
   local row = { range = s.lo .. "-" .. s.hi, tex = RecipeTex(r), link = r and r.out }
   local name = s.name .. GRAY .. "  x" .. s.crafts .. END
-  if s.grey then name = name .. "  |cffff4040(cinza pra voce)|r" end
+  if s.grey then name = name .. "  |cffef5350(cinza pra voce)|r" end
   if r and r.src == "jogo" and not r.learned then name = name .. GRAY .. "  (aprender)" .. END end
   row.name = name
-  row.value = "|cffff4040receita nao lida|r" -- trocado pelo custo abaixo se a receita foi lida
+  row.value = "|cffef5350receita nao lida|r" -- trocado pelo custo abaixo se a receita foi lida
   local q = {}
   if r then
     MatNames(r, q)
@@ -77,7 +82,7 @@ local function StepRow(s, prof)
       local p, how = UnitCost(m, prof, 0)
       tt:AddDoubleLine(FmtQty(m.q * s.crafts) .. "x " .. NameOf(m.id, m.n),
         p and (Money(p) .. " cada" .. GRAY .. " (" .. how .. ")" .. END)
-        or (VENDOR_ITEMS[m.id] and "|cffffff00vendedor|r" or NO_PRICE), 1, 1, 1, 1, 1, 1)
+        or (VENDOR_ITEMS[m.id] and "|cffe3b341vendedor|r" or NO_PRICE), 1, 1, 1, 1, 1, 1)
     end
     for _, u in ipairs(s.reuse) do
       tt:AddLine("  " .. FmtQty(u.q) .. "x " .. NameOf(u.m.id, u.m.n) .. " ja feitos num passo anterior",
@@ -112,7 +117,7 @@ local function BuyRow(b)
   local npc = IsVendorItem(b.id)
   local row = { tex = (GetIcon and GetIcon(b.id)) or ICON_Q, link = b.id,
     name = name .. GRAY .. "  -  " .. END .. q .. " un",
-    value = b.unit and Money(b.unit * q) or (npc and "|cffffff00vendedor|r" or NO_PRICE) }
+    value = b.unit and Money(b.unit * q) or (npc and "|cffe3b341vendedor|r" or NO_PRICE) }
   if not npc then row.queries = { '"' .. name .. '"' } end
   row.tip = function(tt)
     tt:AddLine(name, 1, 1, 1)
@@ -172,18 +177,16 @@ local function LevRow(i)
   Theme.AddHover(b)
   b.icon = b:CreateTexture(nil, "ARTWORK")
   b.icon:SetSize(16, 16)
-  b.icon:SetPoint("LEFT", 4, 0)
+  b.icon:SetPoint("LEFT", 6, 0)
+  b.icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
   local function Col(x, w, justify)
-    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local fs = Theme.Text(b, "body", justify, w)
     if x then fs:SetPoint("LEFT", x, 0) else fs:SetPoint("RIGHT", -4, 0) end
-    fs:SetWidth(w)
-    fs:SetJustifyH(justify)
-    if fs.SetWordWrap then fs:SetWordWrap(false) end
     return fs
   end
-  b.range = Col(24, 54, "LEFT")
-  b.range:SetTextColor(0.6, 0.6, 0.6)
-  b.name = Col(80, LEV_W - 42 - 80 - 150 - 8, "LEFT")
+  b.range = Col(26, 52, "LEFT")
+  Theme.TextColor(b.range, Theme.COLORS.text2)
+  b.name = Col(80, LIST_W - 80 - 150 - 8, "LEFT")
   b.value = Col(nil, 150, "RIGHT")
   b:SetScript("OnClick", LevRowClick)
   b:SetScript("OnEnter", LevRowTip)
@@ -193,7 +196,7 @@ local function LevRow(i)
 end
 
 local function LevHead(i)
-  if not levHeads[i] then levHeads[i] = Theme.SectionHeader(levChild, 20) end
+  if not levHeads[i] then levHeads[i] = Theme.SectionHeader(levChild, HEAD_H) end
   return levHeads[i]
 end
 
@@ -213,7 +216,7 @@ local function LevRender(sections)
     h.title:SetText(s.title)
     h.right:SetText(s.right or "")
     LevPlace(h, y)
-    y = y + 20
+    y = y + HEAD_H
     for k, row in ipairs(s.rows) do
       nr = nr + 1
       local b = LevRow(nr)
@@ -278,10 +281,10 @@ RefreshLeveler = function()
   end
   LevRender(sections)
 
-  local parts = { "Custo: |cffffd100" .. Money(plan.total) .. "|r" }
-  if plan.missing > 0 then parts[#parts + 1] = "|cffff4040" .. plan.missing .. " sem preco|r" end
-  if plan.npcMissing > 0 then parts[#parts + 1] = "|cffffff00" .. plan.npcMissing .. " de vendedor|r" end
-  if plan.notRead > 0 then parts[#parts + 1] = "|cffff4040" .. plan.notRead .. " receitas nao lidas|r" end
+  local parts = { "Custo: |cffe6edf3" .. Money(plan.total) .. "|r" }
+  if plan.missing > 0 then parts[#parts + 1] = "|cffef5350" .. plan.missing .. " sem preco|r" end
+  if plan.npcMissing > 0 then parts[#parts + 1] = "|cffe3b341" .. plan.npcMissing .. " de vendedor|r" end
+  if plan.notRead > 0 then parts[#parts + 1] = "|cffef5350" .. plan.notRead .. " receitas nao lidas|r" end
   levInfo:SetText(table.concat(parts, "  |  "))
   levLeft:SetText(plan.leftValue > 0 and ("Sobras: ~" .. Money(plan.leftValue)
     .. GRAY .. "  (o que sobra no fim e da pra vender no leilao)" .. END) or "")
@@ -328,19 +331,14 @@ end
 
 -- caixinha de numero (nivel atual / ate)
 local function LevelBox(name, anchor, gap, key, tipText)
-  local eb = CreateFrame("EditBox", name, lev, "InputBoxTemplate")
-  eb:SetSize(36, 20)
+  local eb = Theme.EditBox(lev, { name = name, width = 40, height = 24, maxLetters = 3, justify = "CENTER",
+    onCancel = function(self) self:SetText("") end,
+    onCommit = function(self)
+      local v = tonumber(self:GetText() or "")
+      if v then LS()[key] = math.max(1, math.min(MAX_SKILL, math.floor(v))) end
+      RefreshLeveler()
+    end })
   eb:SetPoint("LEFT", anchor, "RIGHT", gap, 0)
-  eb:SetAutoFocus(false)
-  eb:SetMaxLetters(3)
-  eb:SetJustifyH("CENTER")
-  eb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-  eb:SetScript("OnEscapePressed", function(self) self:SetText("") self:ClearFocus() end)
-  eb:SetScript("OnEditFocusLost", function(self)
-    local v = tonumber(self:GetText() or "")
-    if v then LS()[key] = math.max(1, math.min(MAX_SKILL, math.floor(v))) end
-    RefreshLeveler()
-  end)
   eb:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     GameTooltip:AddLine(tipText, 1, 1, 1)
@@ -352,7 +350,7 @@ local function LevelBox(name, anchor, gap, key, tipText)
 end
 
 local function LevLabel(text, anchor, gap)
-  local fs = lev:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  local fs = Theme.Text(lev, "small", "LEFT")
   fs:SetPoint("LEFT", anchor, "RIGHT", gap, 0)
   fs:SetText(text)
   return fs
@@ -366,13 +364,13 @@ local function CreateLeveler()
   f:Hide()
   f:SetPoint("CENTER")
   local close = f.close
-  local note = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  local note = Theme.Text(f, "small", "RIGHT")
   note:SetPoint("RIGHT", close, "LEFT", -6, 0)
   note:SetText(GRAY .. "rota dos guias de Classic; vezes = estimativa" .. END)
 
   -- profissao: clique avanca, botao direito volta
-  levProfBtn = Theme.Button(f, nil, 170)
-  levProfBtn:SetPoint("TOPLEFT", 14, -38)
+  levProfBtn = Theme.Button(f, nil, 170, 24)
+  levProfBtn:SetPoint("TOPLEFT", Theme.MARGIN, -Theme.TOP)
   levProfBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   levProfBtn:SetScript("OnClick", function(_, button)
     local list, idx = LevelProfs(), 1
@@ -396,7 +394,7 @@ local function CreateLeveler()
   local toLabel = LevLabel("ate", levFrom, 8)
   levTo = LevelBox("FlipFacilLevelTo", toLabel, 8, "to", "Ate que nivel upar (maximo " .. MAX_SKILL .. ")")
 
-  local mine = Theme.Button(f, "Meu nivel", 90)
+  local mine = Theme.Button(f, "Meu nivel", 90, 24)
   mine:SetPoint("LEFT", levTo, "RIGHT", 10, 0)
   Theme.SimpleTip(mine, "Meu nivel", "Poe no campo Nivel o seu nivel atual nessa profissao.")
   mine:SetScript("OnClick", function()
@@ -409,17 +407,12 @@ local function CreateLeveler()
     RefreshLeveler()
   end)
 
-  local scroll = CreateFrame("ScrollFrame", "FlipFacilLevelScroll", f, "UIPanelScrollFrameTemplate")
-  scroll:SetPoint("TOPLEFT", 12, -68)
-  scroll:SetPoint("BOTTOMRIGHT", -30, 76)
-  Theme.AddInset(f, scroll)
-  levChild = CreateFrame("Frame", nil, scroll)
-  levChild:SetSize(LEV_W - 42, 10)
-  scroll:SetScrollChild(levChild)
+  local _, child = Theme.ListArea(f, "FlipFacilLevelScroll", LIST_TOP, LIST_BOTTOM)
+  levChild = child
 
   levScanBtn = Theme.Button(f, nil, 150, nil, true)
   -- rodape, de cima pra baixo: botoes, custo, sobras (cada um na largura toda)
-  levScanBtn:SetPoint("BOTTOMRIGHT", -14, 46)
+  levScanBtn:SetPoint("BOTTOMRIGHT", -Theme.MARGIN, 44)
   levScanBtn:SetText("Pesquisar materiais")
   levScanBtn:SetScript("OnClick", ScanPlan)
   levScanBtn:SetScript("OnEnter", function(self)
@@ -444,11 +437,9 @@ local function CreateLeveler()
     .. "Forever). Receita nao lida entra na conta pelo catalogo do Classic, que pode estar diferente.")
 
   local function FooterLine(y)
-    local fs = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint("BOTTOMLEFT", 14, y)
-    fs:SetPoint("RIGHT", f, "RIGHT", -14, 0)
-    fs:SetJustifyH("LEFT")
-    if fs.SetWordWrap then fs:SetWordWrap(false) end
+    local fs = Theme.Text(f, "body", "LEFT")
+    fs:SetPoint("BOTTOMLEFT", Theme.MARGIN + 2, y)
+    fs:SetPoint("BOTTOMRIGHT", -Theme.MARGIN, y)
     return fs
   end
   levInfo = FooterLine(29)

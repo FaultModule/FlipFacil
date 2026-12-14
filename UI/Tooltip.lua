@@ -22,13 +22,13 @@ local function AddLines(tt, link)
   local added = false
   local function Line(l, r, cr, cg, cb)
     -- cabecalho: deixa claro de qual addon vem as linhas
-    if not added then tt:AddLine("|cff33ff99FlipFacil|r") added = true end
+    if not added then tt:AddLine("|cff2ee6a6FlipFacil|r") added = true end
     if r then tt:AddDoubleLine(l, r, 0.2, 1, 0.6, cr or 1, cg or 1, cb or 1)
     else tt:AddLine(l, 0.2, 1, 0.6) end
   end
 
   if ah then
-    local age = ahT and (" |cff888888(" .. Ago(ahT) .. ")|r") or (ahStale and " |cff888888(antigo)|r" or "")
+    local age = ahT and (" |cff8b949e(" .. Ago(ahT) .. ")|r") or (ahStale and " |cff8b949e(antigo)|r" or "")
     Line("Leilao (menor):", Money(ah) .. age)
   end
   -- media dos ultimos 7 dias (com 2 observacoes ou mais: com 1 e so o preco de agora)
@@ -39,6 +39,9 @@ local function AddLines(tt, link)
       Line(string.format("ABAIXO DA MEDIA! Revendendo pela media: lucro ~%s (%.0f%%)",
         Money(mk.flip.profit), mk.flip.pct), nil)
       Line("Compre pra revender ate:", Money(mk.flip.upTo))
+      if not mk.flip.book then Line("|cff8b949e(nao conferido: pesquise o item pra ver se nao e queda)|r", nil) end
+    elseif mk.drop then
+      Line("|cffe3b341Preco caiu: mais anuncio barato que perto da media (nao e barganha)|r", nil)
     end
   end
   local rate, hours = SalesRate(id)
@@ -60,7 +63,7 @@ local function AddLines(tt, link)
   local de, missing, ilvl, deStale = DisenchantValue(link)
   if de then
     local limit = MaxBuy(de)
-    Line("Desencanto ~ (nivel " .. ilvl .. "):", Money(de) .. (deStale and " |cff888888(antigo)|r" or ""))
+    Line("Desencanto ~ (nivel " .. ilvl .. "):", Money(de) .. (deStale and " |cff8b949e(antigo)|r" or ""))
     Line("Compre para desencantar ate:", Money(limit))
     if ah then
       if ah <= limit then

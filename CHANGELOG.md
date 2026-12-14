@@ -447,6 +447,173 @@ Mageweave Bag`, que segue favoritada por padrão), que ficam só de
     ficava marcada como de antes do extrato (uma carta de 122 Strange Dust
     vendidos na hora sumiu do lucro). Agora os do extrato vêm primeiro e os
     velhos só entram se sobrar (`MatchPending` em `Ledger/Ledger.lua`).
+- **Coluna "% Compra" virou "% Custo"**: o lucro em % agora é sobre o
+  custo do que você tem no estoque do Extrato (comprado, fabricado com o
+  custo dos materiais ou saído do desencanto), não sobre a última compra
+  do próprio item. Antes, Bolt fabricado com Linen comprado aparecia com
+  ~2% (usava Bolts comprados prontos a 55c) quando o real era ~57%, e pó
+  de desencanto ficava vazio. Sem estoque no Extrato, continua usando a
+  última compra. O extrato é calculado uma vez por atualização da janela
+  (`AddCostPct` em `Report/Report.lua`, `StockCostIn` em
+  `Ledger/LedgerStats.lua`).
+- **Seção ABAIXO DA MÉDIA virou MATERIAL BARATO** (avaliação de 14/12):
+  - **Só o que você compra**: materiais dos favoritos, OUTROS e MINHAS
+    COMPRAS, fora material de NPC e o que você fabrica ou desencanta. Pra
+    esses, preço abaixo da média quer dizer "segure", não "compre" (a
+    seção mandava comprar Bolt, Robe, pó e essência). `BuyItems` e
+    `MadeItems` em `Report/Report.lua`.
+  - **O seu anúncio não é mais o "preço de agora"**: a busca por item
+    separa os seus anúncios dos outros (`CommodityBook`/`ItemBook` em
+    `Market/Sales.lua`), e a busca por nome descarta o menor preço quando
+    ele pode ser o seu (`SaveBrowse`/`OwnMin` em
+    `Prices/AuctionCapture.lua`). Em 14/12 a seção mandava comprar Stylish
+    Red Shirt a 2s85: eram as suas camisas.
+  - **Queda do mercado não é oportunidade**: pela foto da última busca por
+    item (até 1 h), se já tem mais unidade barata do que perto da média
+    (até 10% acima ou abaixo), é queda — a média de 7 dias é que está
+    atrasada. O item sai da seção, e o tooltip mostra "caiu" e "Preço
+    caiu" em amarelo no lugar do ABAIXO DA MEDIA! (`DipCheck` em
+    `Market/Sales.lua`, `Market` em `Prices/Prices.lua`). Em 14/12 a White
+    Linen Robe a 4s99 (média 8s82) aparecia como "+68%", com 48 unidades
+    já no preço novo.
+  - **Lucro total possível** ao lado do nome: unidades à venda até o
+    "compre até" × lucro por unidade, no máximo o que o giro vende em um
+    dia; a seção ordena por ele. Sem foto recente, "não conferido" (o
+    tooltip do item também avisa).
+  - `/ff pesquisar barato` (ou `material`); `media` continua valendo.
+- **Giro conta o que compram do seu anúncio e não confunde cancelamento com
+  venda**: a foto do leilão guarda os seus anúncios à parte (`mine` em
+  `DB.depth`). O que você anuncia ou tira sem vender (cancelou, expirou)
+  muda a foto anterior na hora (`OwnChanged` em `Market/Sales.lua`,
+  chamado pelo extrato): cancelar um lote de Bolts pra anunciar mais
+  barato não conta mais como venda do lote inteiro, e o que compram do seu
+  lote novo entre duas pesquisas passa a contar.
+- **Ajuda na hora de anunciar** (`UI/SellHelper.lua`):
+  - **Preço atrás dos lotes que somem rápido**: num commodity com giro
+    medido, os lotes pequenos mais baratos que o leilão leva em até 30 min
+    são ignorados, e a sugestão fica um passo abaixo do primeiro lote
+    grande, explicando quantas unidades ficam na frente e em quanto tempo
+    somem (`BehindQuickLots` e `UnitsAhead` em `Market/Sales.lua`). Item
+    que não empilha (roupa) segue um passo abaixo do mais barato.
+  - Preço acima do menor anúncio: "na sua frente: N un., somem em ~X min"
+    pelo giro (`AheadHint`).
+  - **Aviso de commodity de 48h**: o depósito é o maior e se perde se não
+    vender; mostra o de 12h pra comparar (`LongPostHint`).
+- **Extrato** (`Ledger/Ledger.lua`, salvo onde diz outro arquivo):
+  - **Desencanto com o item errado**: clicar numa pilha de pó logo antes de
+    desencantar gravava "desencantou Strange Dust". Clique em item que não
+    desencanta não conta mais (`CanDisenchant`, agora publicada em `NS`);
+    sem clique nem nome do alvo, vale o item do desencanto anterior, até
+    5 min (`DisenchantSource`).
+  - **Venda casada com o aviso de outro leilão**: a linha da aba Leilões só
+    completa aviso do mesmo anúncio ou aviso que veio sem número
+    (`SoldRow`, `ClosestNotice`).
+  - **Vendas parciais iguais do mesmo lote** (mesma quantidade e valor) se
+    separam pela hora da carta (`mailAt`, que agora fica na venda), e a
+    carta pega antes de o addon ler a aba Leilões não volta como "a
+    receber" (`SameSale`, `AlreadyTaken`).
+  - **Avisos sem quantidade do mesmo anúncio numa linha só** na janela
+    Extrato (`- N avisos`), com o valor do que falta do lote, ou "já
+    contado". Antes cada aviso aparecia com o valor do lote inteiro (27
+    linhas no lote de 405 Campfire Kit); o saldo já era limitado, agora a
+    lista bate com ele (`pendOf` em `Totals`, `Ledger/LedgerStats.lua`;
+    `EntryRow`/`RefreshLedger` em `UI/LedgerWindow.lua`).
+  - **"A receber" sem carta sai sozinho**: ao fechar o correio, o aviso
+    cuja carta devia ter chegado há mais de 1 h e não está lá sai do
+    extrato, com aviso no chat; se a carta aparecer depois, ela entra
+    quando você pegar (`DropMissing`). Com mais cartas do que o correio
+    mostra, não confere.
+  - **Fabricação numa linha só**: crafts da mesma receita com menos de
+    5 min entre um e outro juntam mesmo com compras ou vendas de outros
+    itens no meio (antes, as compras de ombreira feitas enquanto fabricava
+    partiam os Bolts em várias linhas). Movimento do produto ou de um
+    material continua fechando a linha (`OpenCraftLine`).
+  - **Depósito perdido sem valor guardado** (anúncio que o addon não viu
+    ser criado, como os 437 Soul Dust): commodity entra com o que o jogo
+    cobra na menor duração que bate com o tempo que faltava, marcado
+    "(estimado)"; item comum fica de fora, com aviso no chat
+    (`EstimateDeposit`; `dur` em `DB.auctions`).
+  - Arquivo salvo de 14/12 corrigido à mão, com o jogo fechado (backup
+    `FlipFacil.lua.bak-pendencias`): três desencantos gravados com o item
+    errado e quatro "a receber" de vendas antigas que nunca iam chegar.
+- **Visual novo, com cara de app de corretora** (`UI/Theme.lua` reescrito;
+  todas as janelas usam ele):
+  - Fundo escuro liso, cartões com borda fina, texto claro com cinza nos
+    rótulos, fonte estreita (Arial Narrow; a padrão do jogo em russo e nas
+    línguas asiáticas) em tamanhos fixos. O verde do FlipFacil (`#2ee6a6`)
+    fica só na ação principal e na aba escolhida.
+  - Cores de resultado novas, as mesmas no chat e nas janelas, sempre junto
+    de sinal ou texto: verde-água `#26a69a` (10%+ / lucro), âmbar `#e3b341`
+    (3%+ / aviso), vermelho `#ef5350` (abaixo de 3% / prejuízo), cinza
+    `#8b949e` (`NS.GOOD`, `NS.MID`, `NS.BAD`, `NS.GRAY`, `NS.BRAND` em
+    `Core/Core.lua`; o critério dos níveis ficou só em `ProfitLevel`,
+    `Core/Util.lua`).
+  - Peças novas no `Theme`: botões lisos (principal, secundário, só texto,
+    parar), abas com sublinhado, grupo de botões lado a lado (período),
+    campo com borda verde ao digitar, busca com "x", barra de rolagem fina
+    que só aparece quando a lista não cabe, cartão de indicador
+    (`StatTile`), selo de % (`Badge`/`SetPctBadge`) e cabeçalho de seção.
+- **Janela principal** (`UI/MainWindow.lua`, agora com 540 px):
+  - Abas no alto — Mercado, Extrato, Gráficos, Receitas, Upar — e "?" com
+    a ajuda rápida (clique: comandos no chat). Os botões Extrato, Receitas
+    e Upar viraram essas abas.
+  - 4 cartões: resultado de hoje (com os 7 dias embaixo), dinheiro a
+    caminho do correio, estoque e a melhor oportunidade agora (mais lucro
+    por hora; clique abre os gráficos dela). Os três primeiros abrem o
+    Extrato. Recontados no máximo a cada 2 s.
+  - "Pesquisar tudo" vira "Parar" vermelho durante a pesquisa; busca
+    "Filtrar itens" mostra só as linhas com aquele nome, em todas as seções
+    (inclusive as escondidas); barra fina de progresso embaixo do status.
+  - Cabeçalho das colunas fixo, com dica em cada uma; linhas de 20 px (eram
+    18; vale pra todas as listas) com o ícone sem a moldura; lucro com selo
+    colorido de %. **Ctrl+clique** numa linha abre os gráficos do item.
+  - Rodapé com a taxa, a margem e a legenda das cores.
+- **Extrato** (`UI/LedgerWindow.lua`): período (Hoje, 7 dias, 30 dias,
+  Tudo) e visão (Movimentos, Por item) viraram botões lado a lado no lugar
+  dos botões que trocavam a cada clique; o rodapé virou 4 cartões (saldo do
+  período, gasto, retorno, no correio), com o valor exato na dica.
+- **Receitas, Upar, Log e painel do leilão** (`UI/RecipePicker.lua`,
+  `UI/LevelerWindow.lua`, `UI/LogExport.lua`, `UI/AHPanel.lua`): mesmo
+  visual (busca com "x", campos, listas em cartão, ícones sem moldura).
+- **Janela Gráficos** (arquivos novos `Report/ChartData.lua`,
+  `UI/ChartKit.lua` e `UI/ChartsWindow.lua` — feche e abra o jogo depois de
+  atualizar; o `/reload` não carrega arquivo novo). Abre pela aba Gráficos
+  da janela principal, por `/ff graficos`, com Ctrl+clique numa linha ou
+  clicando no cartão da melhor oportunidade. Períodos Hoje / 7 dias /
+  30 dias / Tudo; toda barra e todo ponto têm dica com os números, e todo
+  gráfico tem o botão **Tabela**.
+  - **Resultado**: cartões (resultado do período, lucro realizado com a
+    margem em %, vendido, estoque); resultado por dia (por hora em "Hoje");
+    saldo acumulado em degraus; lucro por item (os que mais deram lucro e,
+    no fim, até 3 de prejuízo; clique abre o item).
+  - **Item**: busca e < > pelos itens com preço guardado; cartões (preço
+    de agora contra a média, média de 7 dias, "compre até", giro com o lote
+    pra anunciar de uma vez); preço no tempo (menor anúncio de cada
+    pesquisa e média de cada dia, com as linhas da média, do "compre até" e
+    do "lucro acima de" do seu custo); livro de ofertas (unidades a cada
+    preço, os seus anúncios em laranja, linha do "compre até", "somem em
+    ~X" pelo giro); botão Pesquisar.
+  - **Oportunidades**: lucro × giro (um ponto por oportunidade, cor pelo
+    grupo — receitas, revenda, desencanto —, linha da sua margem, nome dos
+    3 de mais lucro por hora; clique abre o item) e as 8 com mais lucro por
+    hora possível.
+  - **Horários**: melhor hora e melhor dia da semana pra vender, número de
+    vendas e valor médio; colunas por hora do dia e por dia da semana.
+  - `DB.ui.charts` guarda a aba, o período e o item escolhidos.
+- `/ff graficos` (ou `grafico`, `charts`): abre/fecha a janela Gráficos.
+- **Contas novas, cada uma num lugar só** (usadas pelos cartões e pelos
+  gráficos):
+  - `Totals` (`Ledger/LedgerStats.lua`): `T.saldo` (o saldo do período,
+    antes somado em cada janela) e `it.realized` (lucro só do que já
+    vendeu: o custo do que sobrou não entra).
+  - `Market` (`Prices/Prices.lua`) devolve o "compre até" (`upTo`) sempre,
+    não só quando há oportunidade.
+  - `TrustedRate` publicada (`Market/Sales.lua`).
+  - `Core/Util.lua`: `MoneyRounded` (números grandes dos cartões),
+    `MoneyShort` (eixos: 120g, 4.5g, 80s), `SignedMoney` (+/- com cor),
+    `Midnight` (meia-noite de N dias atrás), `Trim1`.
+  - `Report/Report.lua`: `SetProfit` (lucro, dinheiro e % de uma linha) e
+    `RowProfitHour` (lucro por hora de uma linha).
 
 ## 1.1
 

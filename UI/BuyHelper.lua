@@ -27,7 +27,7 @@ local POLL = 0.3
 local FULL_REFRESH = 5  -- refaz tudo de vez em quando (precos novos)
 local SLOW_DAYS = 3     -- mais dias que isso pra vender: aviso
 local RECENT_SALE = 86400
-local RED, GREEN, ORANGE = "|cffff4040", "|cff00ff00", "|cffffaa00"
+local RED, GREEN, ORANGE = "|cffef5350", "|cff26a69a", "|cffe3b341"
 
 local panel, maxBtn
 local driver
@@ -202,7 +202,7 @@ local function Update()
   local full = HasAll(id, commodity, key)
 
   panel.icon:SetTexture((GetIcon and GetIcon(id)) or "Interface\\Icons\\INV_Misc_QuestionMark")
-  panel.title:SetText("|cff33ff99FlipFacil|r  -  comprando " .. NameOf(id))
+  panel.title:SetText("|cff2ee6a6FlipFacil|r  -  comprando " .. NameOf(id))
   panel:SetLine(1, LimitsLine(limits))
 
   local unitNow, under
@@ -238,7 +238,7 @@ local function SafeUpdate()
     panel:Hide()
     if not errShown then
       errShown = true
-      Say("|cffff4040a ajuda na hora de comprar falhou:|r " .. tostring(err))
+      Say("|cffef5350a ajuda na hora de comprar falhou:|r " .. tostring(err))
     end
   end
 end

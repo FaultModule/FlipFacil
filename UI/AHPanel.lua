@@ -13,6 +13,7 @@ local TAB_GAP = 34   -- altura padrao das abas, se nao achar elas
 local LINE_H = 15
 local TOP_H = 30     -- icone e titulo
 local BOTTOM_PAD = 4
+local ICON_CROP = 0.08 -- corta a moldura do icone do item
 
 -- mede a aba mais baixa (a selecionada e maior) e encosta o painel nela
 local function PlaceUnderAH(panel)
@@ -54,7 +55,8 @@ local function CreateAHPanel(name, numLines)
   p.icon = p:CreateTexture(nil, "ARTWORK")
   p.icon:SetSize(16, 16)
   p.icon:SetPoint("TOPLEFT", 10, -9)
-  p.title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  p.icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+  p.title = Theme.Text(p, "title", "LEFT")
   p.title:SetPoint("LEFT", p.icon, "RIGHT", 6, 0)
 
   p.close = Theme.CloseButton(p)
@@ -62,11 +64,9 @@ local function CreateAHPanel(name, numLines)
 
   p.lines = {}
   for i = 1, numLines do
-    local fs = p:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    local fs = Theme.Text(p, "body", "LEFT")
     fs:SetPoint("TOPLEFT", 10, -TOP_H - (i - 1) * LINE_H)
-    fs:SetPoint("RIGHT", p, "RIGHT", -10, 0)
-    fs:SetJustifyH("LEFT")
-    if fs.SetWordWrap then fs:SetWordWrap(false) end
+    fs:SetPoint("TOPRIGHT", -10, -TOP_H - (i - 1) * LINE_H)
     p.lines[i] = fs
   end
   function p:SetLine(i, text) self.lines[i]:SetText(text or "") end

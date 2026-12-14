@@ -201,7 +201,7 @@ local function ImportOpenProfession()
   end
   if total > 0 and (new > 0 or not announced[prof]) then
     announced[prof] = true
-    Say(string.format("%d receitas de %s lidas (%d novas). Escolha as favoritas no botao Receitas (/ff receitas).",
+    Say(string.format("%d receitas de %s lidas (%d novas). Escolha as favoritas na aba Receitas (/ff receitas).",
       total, prof, new))
   end
   -- aberta pelo botao "Ler" da janela Receitas: ja mostra a lista dela
@@ -220,7 +220,7 @@ local function QueueImport()
     local ok, err = pcall(ImportOpenProfession)
     if not ok and not importErrShown then
       importErrShown = true
-      Say("|cffff4040nao consegui ler as receitas desta profissao:|r " .. tostring(err))
+      Say("|cffef5350nao consegui ler as receitas desta profissao:|r " .. tostring(err))
     end
     NS.QueueRefresh()
   end)

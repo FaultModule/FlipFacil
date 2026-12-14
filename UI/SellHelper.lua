@@ -9,6 +9,8 @@ local SalesRate, SalesText, Say, StockCost = NS.SalesRate, NS.SalesText, NS.Say,
 local Ago, LastBuy, TargetSell, Theme = NS.Ago, NS.LastBuy, NS.TargetSell, NS.Theme
 local ESS_PAIR, LOT_HOURS, Price, SuggestedLot = NS.ESS_PAIR, NS.LOT_HOURS, NS.Price, NS.SuggestedLot
 local CreateAHPanel, PlaceUnderAH, ProfitFloor = NS.CreateAHPanel, NS.PlaceUnderAH, NS.ProfitFloor
+local AHEAD_MIN, BehindQuickLots, CommodityBook, UnitsAhead = NS.AHEAD_MIN, NS.BehindQuickLots, NS.CommodityBook,
+  NS.UnitsAhead
 
 ---------------------------------------------------------------------------
 -- Ajuda na hora de anunciar (aba Vender do leilao)
@@ -21,8 +23,9 @@ local CreateAHPanel, PlaceUnderAH, ProfitFloor = NS.CreateAHPanel, NS.PlaceUnder
 -- compra do item, o deposito da duracao escolhida e avisos (lote grande
 -- demais pro giro, essencia que rende mais na outra forma, NPC, desencanto).
 -- O botao "Usar" poe o preco
--- sugerido: um pouco abaixo do menor anuncio de outro vendedor, se ainda da
--- lucro (veja Suggest), e nunca abaixo do que o NPC paga.
+-- sugerido: um pouco abaixo do menor anuncio de outro vendedor (num
+-- commodity com giro, do primeiro lote grande), se ainda da lucro (veja
+-- Suggest), e nunca abaixo do que o NPC paga.
 -- Ganchos: UpdatePostState das telas de venda (o jogo chama a cada mudanca
 -- de item, preco ou quantidade; o Zygor do Forever usa o mesmo).
 -- /ff venda liga/desliga (DB.ui.sellHelpOff).
@@ -142,8 +145,15 @@ local function NpcFloor(npc, fee, step)
   return math.floor(npc / (1 - fee) / step) * step + step
 end
 
+local function StepText(step) return step == 1 and "1c" or "1s" end
+local function MinText(mins) return math.max(1, math.floor(mins + 0.5)) .. " min" end
+
 -- preco sugerido e o porque. O alvo e vender: igual ao seu anuncio, se ele
--- ja e o mais barato; senao um passo abaixo do menor de outro vendedor; sem
+-- ja e o mais barato; num commodity com giro (behind = BehindQuickLots), um
+-- passo abaixo do primeiro lote grande: os lotes pequenos mais baratos somem
+-- em ate AHEAD_MIN minutos de qualquer jeito, e brigar com eles so baixa o
+-- preco; senao um passo abaixo do menor de outro vendedor (item que nao
+-- empilha, como roupa: quem e o mais barato leva quase toda a procura); sem
 -- ninguem vendendo, a media de 7 dias. Com o seu custo:
 --   * da lucro, mesmo abaixo da margem: segue o mercado (o porque mostra o
 --     lucro e a margem). A margem e meta, nao trava: subir acima do menor
@@ -151,12 +161,16 @@ end
 --   * da prejuizo: sobe pro seu minimo (custo + margem), que so vende se o
 --     mercado subir
 -- E nunca num preco que rende menos que vender pro NPC
-local function Suggest(other, own, mk, cost, minSell, npcFloor, step, fee)
+local function Suggest(other, own, behind, mk, cost, minSell, npcFloor, step, fee)
   local s, why
   if own and (not other or own <= other) then
     s, why = own, "igual ao seu anuncio, que ja e o mais barato"
+  elseif behind then
+    s, why = behind.price, string.format("%s abaixo do primeiro lote grande. Na sua frente ficam %s un. mais "
+      .. "baratas, que pelo giro somem em ~%s: lote que some em menos de %d min nao vale a briga",
+      StepText(step), FmtQty(behind.ahead), MinText(behind.mins), AHEAD_MIN)
   elseif other then
-    s, why = math.floor((other - 1) / step) * step, (step == 1 and "1c" or "1s") .. " abaixo do menor anuncio de outro vendedor"
+    s, why = math.floor((other - 1) / step) * step, StepText(step) .. " abaixo do menor anuncio de outro vendedor"
   elseif mk and mk.obs >= 2 then
     s, why = math.floor(mk.med / step) * step, "a media de 7 dias (ninguem vendendo agora)"
   end
@@ -216,9 +230,9 @@ local function EssenceHint(id, price)
   local other = pair and Price(pair.other)
   if not (other and price and price > 0) then return nil end
   if pair.kind == "lesser" and other > 3 * price * ESS_EDGE then
-    return "|cffffaa00junte 3 em 1 Greater: rende " .. Money(other) .. " contra " .. Money(3 * price) .. " (3x esta)|r"
+    return "|cffe3b341junte 3 em 1 Greater: rende " .. Money(other) .. " contra " .. Money(3 * price) .. " (3x esta)|r"
   elseif pair.kind == "greater" and 3 * other > price * ESS_EDGE then
-    return "|cffffaa00quebre em 3 Lesser: rende " .. Money(3 * other) .. " contra " .. Money(price) .. "|r"
+    return "|cffe3b341quebre em 3 Lesser: rende " .. Money(3 * other) .. " contra " .. Money(price) .. "|r"
   end
 end
 
@@ -226,8 +240,32 @@ end
 local function LotHint(id, qty)
   local lot, perDay = SuggestedLot(id)
   if not lot or qty <= lot then return nil end
-  return string.format("|cffffaa00lote grande: vende ~%s/dia, anuncie ate %d por vez (o que vende em %dh)|r",
+  return string.format("|cffe3b341lote grande: vende ~%s/dia, anuncie ate %d por vez (o que vende em %dh)|r",
     FmtQty(math.floor(perDay * 10 + 0.5) / 10), lot, LOT_HOURS)
+end
+
+-- commodity de 48h: o deposito e o maior e se perde se nao vender. Texto do
+-- aviso, com o de 12h pra comparar
+local function LongPostHint(id, dep, depH, qty)
+  if depH ~= 48 or not dep or dep <= 0 then return nil end
+  local CA, d12 = C_AuctionHouse, nil
+  if CA and CA.CalculateCommodityDeposit then
+    local ok, d = pcall(CA.CalculateCommodityDeposit, id, 1, qty)
+    if ok then d12 = tonumber(d) end
+  end
+  return "|cffe3b34148h: deposito de " .. Money(dep) .. " perdido se nao vender"
+    .. ((d12 and d12 < dep) and (" (12h: " .. Money(d12) .. ")") or "") .. "|r"
+end
+
+-- preco acima do menor anuncio: quantos ficam na frente. Dentro da faixa do
+-- primeiro lote grande (behind), quanto tempo eles levam pra sumir
+local function AheadHint(book, behind, other, price)
+  if behind and price <= behind.price then
+    local front = UnitsAhead(book, price)
+    return string.format("na sua frente: %s un., somem em ~%s pelo giro", FmtQty(front),
+      MinText(front / behind.rate * 60))
+  end
+  return "acima do menor anuncio (" .. Money(other) .. "): so vende depois dos mais baratos"
 end
 
 -- "<prefixo>: lucro X por unidade (Y%)" ou PREJUIZO, na cor do resultado:
@@ -235,16 +273,16 @@ end
 local function ProfitLine(prefix, net, cost, qty, margin)
   local profit = net - cost
   if profit < 0 then
-    return "|cffff4040" .. prefix .. ": PREJUIZO de " .. Money(-profit) .. " por unidade"
+    return "|cffef5350" .. prefix .. ": PREJUIZO de " .. Money(-profit) .. " por unidade"
       .. ((qty > 1) and ("  (x" .. qty .. ": -" .. Money(-profit * qty) .. ")") or "") .. "|r"
   end
   local pct = profit / cost * 100
   local total = (qty > 1) and ("  (x" .. qty .. ": " .. Money(profit * qty) .. ")") or ""
   if pct < margin then
-    return string.format("|cffffff00%s: lucro %s por unidade (%.0f%%), abaixo da sua margem de %s%%%s|r",
+    return string.format("|cffe3b341%s: lucro %s por unidade (%.0f%%), abaixo da sua margem de %s%%%s|r",
       prefix, Money(profit), pct, FmtQty(margin), total)
   end
-  return string.format("|cff00ff00%s: lucro %s por unidade (%.0f%%)%s|r", prefix, Money(profit), pct, total)
+  return string.format("|cff26a69a%s: lucro %s por unidade (%.0f%%)%s|r", prefix, Money(profit), pct, total)
 end
 
 -- linha 4: o mesmo preco comparado com a ultima compra do item (a linha 3
@@ -275,19 +313,21 @@ local function Update()
   if not link then link = select(2, GetInfo(id)) end
   local step = PriceStep(sf)
   local other, own = Competition(sf, id, loc, commodity)
+  local book = commodity and CommodityBook(id) or nil -- anuncios dos outros, do mais barato pro mais caro
+  local behind = book and BehindQuickLots(id, book, step)
   local mk = Market(id)
   local fee, margin = Fee(), DB.margin or 15
   local cost, how, haveQ = CostOf(id)
   local minSell = cost and TargetSell(cost)
   local npc = NpcSell(id, link)
-  local suggest, why = Suggest(other, own, mk, cost, minSell, NpcFloor(npc, fee, step), step, fee)
+  local suggest, why = Suggest(other, own, behind, mk, cost, minSell, NpcFloor(npc, fee, step), step, fee)
   local pi = sf.PriceInput
   local price = pi and pi.GetAmount and pi:GetAmount()
   local qi = sf.QuantityInput
   local qty = (commodity and qi and qi.GetQuantity and qi:GetQuantity()) or 1
 
   panel.icon:SetTexture((GetIcon and GetIcon(id)) or "Interface\\Icons\\INV_Misc_QuestionMark")
-  panel.title:SetText("|cff33ff99FlipFacil|r  -  anunciando " .. name)
+  panel.title:SetText("|cff2ee6a6FlipFacil|r  -  anunciando " .. name)
 
   -- 1: o mercado agora
   local parts = { "Menor de outro vendedor: " .. (other and Money(other) or (GRAY .. "ninguem" .. END)) }
@@ -333,27 +373,26 @@ local function Update()
   local hints = {}
   if npc then
     if net and net <= npc then
-      hints[#hints + 1] = "|cffff4040o NPC paga mais: " .. Money(npc) .. " cada (aqui voce recebe " .. Money(net)
+      hints[#hints + 1] = "|cffef5350o NPC paga mais: " .. Money(npc) .. " cada (aqui voce recebe " .. Money(net)
         .. "): venda pro vendedor|r"
     elseif not net and other and other * (1 - fee) <= npc then
-      hints[#hints + 1] = "|cffff4040o leilao esta abaixo do NPC (" .. Money(npc) .. " cada): venda pro vendedor|r"
+      hints[#hints + 1] = "|cffef5350o leilao esta abaixo do NPC (" .. Money(npc) .. " cada): venda pro vendedor|r"
     end
     if other and other < npc then
-      hints[#hints + 1] = "|cff00ff00tem anuncio abaixo do que o NPC paga: comprar e vender pro vendedor da lucro|r"
+      hints[#hints + 1] = "|cff26a69atem anuncio abaixo do que o NPC paga: comprar e vender pro vendedor da lucro|r"
     end
   end
   if cost and other and other * (1 - fee) <= cost then
-    hints[#hints + 1] = "|cffffaa00o menor anuncio esta abaixo do seu custo: vender agora da prejuizo, "
+    hints[#hints + 1] = "|cffe3b341o menor anuncio esta abaixo do seu custo: vender agora da prejuizo, "
       .. "talvez valha esperar|r"
   end
-  if net and other and price > other then
-    hints[#hints + 1] = "acima do menor anuncio (" .. Money(other) .. "): so vende depois dos mais baratos"
-  end
+  if net and other and price > other then hints[#hints + 1] = AheadHint(book, behind, other, price) end
+  if commodity then hints[#hints + 1] = LongPostHint(id, dep, depH, qty) end
   if mk and mk.obs >= 2 and price and price > 0 and price < mk.med * 0.8 then
-    hints[#hints + 1] = string.format("|cffffaa00%.0f%% abaixo da media de 7 dias|r", (1 - price / mk.med) * 100)
+    hints[#hints + 1] = string.format("|cffe3b341%.0f%% abaixo da media de 7 dias|r", (1 - price / mk.med) * 100)
   end
   if de and price and price > 0 and de > price * (1 - fee) then
-    hints[#hints + 1] = "|cffffaa00desencantar rende mais: ~" .. Money(de) .. "|r"
+    hints[#hints + 1] = "|cffe3b341desencantar rende mais: ~" .. Money(de) .. "|r"
   end
   hints[#hints + 1] = EssenceHint(id, (price and price > 0) and price or other)
   if commodity then hints[#hints + 1] = LotHint(id, qty) end
@@ -380,7 +419,7 @@ local function QueueUpdate()
       panel:Hide()
       if not errShown then
         errShown = true
-        Say("|cffff4040a ajuda na hora de anunciar falhou:|r " .. tostring(err))
+        Say("|cffef5350a ajuda na hora de anunciar falhou:|r " .. tostring(err))
       end
     end
   end)

@@ -55,9 +55,14 @@ end
 -- Bar): o lucro aparece no que voce vendeu e o material fica dentro dele.
 -- Venda com o dinheiro a caminho ("a receber") ja conta, pela estimativa.
 -- Saldo de cada item = voltou + a caminho - gastou - custo dos materiais
--- + custo que foi pra outros produtos; a soma de todos e o saldo geral.
+-- + custo que foi pra outros produtos; a soma de todos e o saldo geral
+-- (T.saldo). it.realized = saldo sem contar o custo do que ainda nao vendeu
+-- (o lucro ou prejuizo do que ja vendeu; os graficos usam).
+-- T.pendOf[movimento "a receber"] = { q, v, assumed }: quanto ele vale, ja
+-- limitado ao que falta do lote (a janela do extrato mostra esse valor).
+-- T.pendN conta os avisos sem quantidade do mesmo anuncio como um so
 local function Totals(from)
-  local T = { spent = 0, got = 0, pend = 0, pendN = 0, stock = 0, items = {} }
+  local T = { spent = 0, got = 0, pend = 0, pendN = 0, stock = 0, items = {}, pendOf = {} }
   local items = T.items
   local function It(n, id)
     local key = n or "?"
@@ -189,6 +194,7 @@ local function Totals(from)
   -- aviso sem quantidade (que supoe o lote todo) fica limitado ao que falta:
   -- varios avisos do mesmo lote nunca somam mais que ele
   local lotLeft = {}
+  local bareSeen = {} -- anuncios com aviso sem quantidade ja contado em pendN
   -- desconta q do lote do anuncio; estimated = supoe o lote todo (corta no
   -- que falta). Devolve a quantidade que vale
   local function LotTake(e, q, estimated)
@@ -224,7 +230,9 @@ local function Totals(from)
         local pq, pv, assumed = PendInfo(e)
         pq = LotTake(e, pq, assumed)
         if assumed and pq and e.unit then pv = Net(e.unit * pq) end
-        T.pendN = T.pendN + 1
+        T.pendOf[e] = { q = pq, v = pv, assumed = assumed }
+        if not (assumed and e.auction and bareSeen[e.auction]) then T.pendN = T.pendN + 1 end
+        if assumed and e.auction then bareSeen[e.auction] = true end
         if pv then
           T.pend, it.pend = T.pend + pv, it.pend + pv
         else
@@ -253,7 +261,12 @@ local function Totals(from)
       end
     end
     it.saldo = math.floor(it.got + it.pend - it.spent - it.costIn + it.costOut + 0.5)
+    -- lucro realizado: o que voltou menos o custo so do que ja vendeu (o
+    -- custo do que sobrou, poolC, ainda nao virou lucro nem prejuizo)
+    it.realized = math.floor(it.got + it.pend - it.spent - it.costIn + it.costOut + it.poolC + 0.5)
   end
+  -- saldo do periodo = o que voltou + o que esta a caminho - o que gastou
+  T.saldo = T.got + T.pend - T.spent
   return T
 end
 
@@ -261,11 +274,25 @@ end
 -- fabricado com o custo dos materiais, e ainda nao vendido): custo, quantas
 -- unidades. nil sem estoque com custo (fabricado so com material de farm
 -- entra com custo zero: nao serve de referencia)
-StockCost = function(id)
+-- mesmo custo, lido de um Totals ja calculado (items = Totals(nil).items):
+-- custo, quantas unidades, de onde veio ("comprado", "fabricado",
+-- "desencanto" ou juntos)
+local function StockCostIn(items, id)
   local n = id and (ItemName(id) or NAMES[id])
-  local it = n and Totals(nil).items[n]
+  local it = n and items[n]
   if not it or it.poolQ < 1 or it.poolC <= 0 then return nil end
-  return it.poolC / it.poolQ, math.floor(it.poolQ + 1e-6)
+  local src = {}
+  if it.qb > 0 then src[#src + 1] = "comprado" end
+  if it.fromDE then
+    src[#src + 1] = "desencanto"
+  elseif it.qm > 0 then
+    src[#src + 1] = "fabricado"
+  end
+  return it.poolC / it.poolQ, math.floor(it.poolQ + 1e-6), table.concat(src, " + ")
+end
+
+StockCost = function(id)
+  return StockCostIn(Totals(nil).items, id)
 end
 
 -- ultima venda do item no extrato (dinheiro ja pego ou a caminho): preco
@@ -284,6 +311,7 @@ local function LastSale(id)
 end
 
 NS.StockCost = StockCost
+NS.StockCostIn = StockCostIn
 NS.LastSale = LastSale
 NS.PendInfo = PendInfo
 NS.Totals = Totals

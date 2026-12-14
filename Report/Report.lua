@@ -3,13 +3,14 @@ local ADDON_NAME, NS = ...
 local DB
 NS.OnDBReady(function(db) DB = db end)
 local BOLTS, DUSTS, END, ESSENCES, GRAY = NS.BOLTS, NS.DUSTS, NS.END, NS.ESSENCES, NS.GRAY
-local NAMES, STALE, AddSalesLine, Ago = NS.NAMES, NS.STALE, NS.AddSalesLine, NS.Ago
+local NAMES, AddSalesLine, Ago = NS.NAMES, NS.AddSalesLine, NS.Ago
 local ChainNames, Color, FavKey, Fee = NS.ChainNames, NS.Color, NS.FavKey, NS.Fee
 local FillNames, FmtQty, GetRecipe, ItemName = NS.FillNames, NS.FmtQty, NS.GetRecipe, NS.ItemName
 local Market, MatCost, Money, NameOf = NS.Market, NS.MatCost, NS.Money, NS.NameOf
 local NpcPrice, OutPrice, Pct, Price = NS.NpcPrice, NS.OutPrice, NS.Pct, NS.Price
 local RecipeProfit, SalesRate, SalesText = NS.RecipeProfit, NS.SalesRate, NS.SalesText
 local LastBuy, TargetSell = NS.LastBuy, NS.TargetSell
+local StockCostIn, Totals = NS.StockCostIn, NS.Totals
 local DisenchantDeals, MaxBuy, ProfitFloor = NS.DisenchantDeals, NS.MaxBuy, NS.ProfitFloor
 
 ---------------------------------------------------------------------------
@@ -19,6 +20,8 @@ local DisenchantDeals, MaxBuy, ProfitFloor = NS.DisenchantDeals, NS.MaxBuy, NS.P
 --   line1, line2   texto pro /ff chat (line2 e opcional)
 --   name, sub      nome e complemento em cinza (janela)
 --   value, pct     texto da direita (lucro ou preco) e o % pra ordenar
+--   money, profit  lucro em texto sem o % e em cobre (a janela mostra o
+--                  money e o % num selo colorido; os graficos usam profit)
 --   icon, link     itemID do icone e do link no chat (Shift+clique)
 --   stale          preco com mais de 1 hora (icone de relogio)
 --   tip(tt)        monta o tooltip com o detalhe da conta
@@ -48,6 +51,20 @@ end
 -- "10s 0c  50%" na cor do lucro
 local function ProfitText(profit, pct)
   return string.format("%s%s  %.0f%%|r", Color(pct), Money(profit), pct)
+end
+
+-- lucro da linha: o texto inteiro (value, pro chat) e as partes que a
+-- janela mostra separadas (money e o selo do %)
+local function SetProfit(row, profit, pct)
+  row.pct, row.profit, row.money, row.value = pct, profit, Money(profit), ProfitText(profit, pct)
+end
+
+-- lucro por hora possivel de uma linha: lucro por unidade x vendas por
+-- hora no leilao (favoritos ja vem divididos pelo que a receita faz). nil
+-- sem giro medido
+local function RowProfitHour(row)
+  if row.profitHour then return row.profitHour end
+  if row.profit and row.rate and row.rate > 0 then return row.profit * row.rate end
 end
 
 -- ordena do mais lucrativo pro menos; sem preco vai pro fim
@@ -178,7 +195,8 @@ local function FavRow(r)
     row.line1 = "  " .. name .. ": " .. GRAY .. "pesquise: " .. table.concat(missing, ", ") .. END .. tag
     return row
   end
-  row.pct, row.stale, row.value = pct, stale, ProfitText(profit, pct)
+  row.stale = stale
+  SetProfit(row, profit, pct)
   if rate then row.profitHour = profit * rate / r.made end
   row.line1 = string.format("  %s: %sLucro %s (%.0f%%)%s%s%s",
     name, Color(pct), Money(profit), pct, END, StaleTag(stale), tag)
@@ -215,55 +233,85 @@ local function PriceRow(id, name)
   return row
 end
 
--- itens que o addon acompanha, fora material de NPC: pos, essencias,
--- farpas, tecidos e Bolts, os dos favoritos (produto e materiais), OUTROS e
--- MINHAS COMPRAS
-local function WatchedItems()
+-- itens que voce produz (fabrica ou tira de desencanto): pra eles, preco
+-- abaixo da media quer dizer "segure, nao venda agora", nao "compre"
+local function MadeItems()
+  local made = {}
+  for key in pairs(DB.favs) do
+    local r = GetRecipe(key)
+    if r and r.out then made[r.out] = true end
+  end
+  for _, e in ipairs(DB.ledger) do
+    if e.k == "fez" and e.id then
+      made[e.id] = true
+    elseif e.k == "desenc" then
+      for _, o in ipairs(e.out or {}) do
+        if o.id then made[o.id] = true end
+      end
+    end
+  end
+  return made
+end
+
+-- itens que voce compra pra usar ou revender: materiais dos favoritos,
+-- OUTROS e MINHAS COMPRAS, fora material de NPC e o que voce mesmo produz
+local function BuyItems()
   local set = {}
-  for id in pairs(NAMES) do set[id] = true end
   for id in pairs(DB.watch) do set[id] = true end
   for id in pairs(DB.purchases) do set[id] = true end
   for key in pairs(DB.favs) do
     local r = GetRecipe(key)
     if r then
-      set[r.out] = true
       for _, m in ipairs(r.mats) do set[m.id] = true end
     end
   end
+  local made = MadeItems()
   for id in pairs(set) do
-    if NpcPrice(id) then set[id] = nil end
+    if NpcPrice(id) or made[id] then set[id] = nil end
   end
   return set
 end
 
--- linha da secao ABAIXO DA MEDIA: comprar agora e revender pela media
+-- linha da secao MATERIAL BARATO: item que voce compra, abaixo da media de
+-- 7 dias e sem queda do mercado (Market: flip). Com a foto recente das
+-- listagens (book), o lucro total de comprar o que esta barato e revender
+-- pela media, no maximo o que o leilao vende em um dia (ordena a secao)
 local function FlipRow(id, mk)
   local f = mk.flip
+  local b = f.book
   local name = NameOf(id, NAMES[id])
   local rate, hours = SalesRate(id)
-  local row = { name = name, icon = id, link = id, pct = f.pct, sub = "media " .. Money(mk.med),
-    value = ProfitText(f.profit, f.pct), giroItem = id, rate = rate, giro = SalesText(rate, hours),
-    queries = { Exact(name) } }
+  local row = { name = name, icon = id, link = id, total = b and b.profit,
+    sub = b and ("total ~" .. Money(b.profit) .. " em " .. FmtQty(b.units) .. " un.") or "nao conferido",
+    giroItem = id, rate = rate, giro = SalesText(rate, hours), queries = { Exact(name) } }
+  SetProfit(row, f.profit, f.pct)
   row.line1 = string.format("  %s: agora %s, media 7 dias %s  ->  %sLucro %s (%.0f%%)%s", name,
     Money(mk.cur), Money(mk.med), Color(f.pct), Money(f.profit), f.pct, END)
-  row.line2 = GRAY .. "      compre ate " .. Money(f.upTo) .. "  |  preco de " .. mk.days .. " dias"
-    .. (rate and ("  |  vende " .. SalesText(rate, hours)) or "") .. END
+  row.line2 = GRAY .. "      compre ate " .. Money(f.upTo)
+    .. (b and ("  |  " .. FmtQty(b.cheap) .. " un. ate esse preco, lucro total ~" .. Money(b.profit))
+      or "  |  nao conferido: pesquise o item")
+    .. "  |  preco de " .. mk.days .. " dias" .. (rate and ("  |  vende " .. SalesText(rate, hours)) or "") .. END
   row.tip = function(tt)
     tt:AddLine(name, 1, 1, 1)
-    tt:AddLine("Abaixo da media: comprar agora e revender pela media dos ultimos 7 dias.", 0.6, 0.6, 0.6, true)
-    tt:AddDoubleLine("Leilao agora (menor):", Money(mk.cur), 1, 1, 1, 1, 1, 1)
+    tt:AddLine("Material barato: abaixo da media de 7 dias. Bom pra fazer estoque, ou pra revender pela media.",
+      0.6, 0.6, 0.6, true)
+    tt:AddDoubleLine("Leilao agora (menor de outro vendedor):", Money(mk.cur), 1, 1, 1, 1, 1, 1)
     tt:AddDoubleLine("Media 7 dias:", mk.text, 1, 1, 1, 1, 1, 1)
-    tt:AddDoubleLine("Revendendo pela media (taxa " .. (DB.fee or 0) .. "%):", ProfitText(f.profit, f.pct)
+    tt:AddDoubleLine("Revendendo pela media (taxa " .. FmtQty(DB.fee or 0) .. "%):", ProfitText(f.profit, f.pct)
       .. " cada", 1, 0.82, 0, 1, 1, 1)
-    tt:AddDoubleLine("Compre ate (margem " .. (DB.margin or 15) .. "%):", Money(f.upTo), 1, 0.82, 0, 1, 1, 1)
-    -- quanto tem a venda ate esse preco, pela foto da ultima busca por item
-    local d = DB.depth[id]
-    if d and time() - d.t <= STALE then
-      local q = 0
-      for _, l in ipairs(d.lv) do
-        if l[1] <= f.upTo then q = q + l[2] end
+    tt:AddDoubleLine("Compre ate (margem " .. FmtQty(DB.margin or 15) .. "%):", Money(f.upTo), 1, 0.82, 0, 1, 1, 1)
+    if b then
+      tt:AddDoubleLine("A venda ate esse preco:", FmtQty(b.cheap) .. " un" .. AgeText(b.t), 1, 1, 1, 1, 1, 1)
+      tt:AddDoubleLine("Perto da media (10% pra cima ou pra baixo):", FmtQty(b.near) .. " un", 1, 1, 1, 1, 1, 1)
+      tt:AddDoubleLine("Lucro total possivel:", "~" .. Money(b.profit) .. " (" .. FmtQty(b.units) .. " un)",
+        1, 0.82, 0, 1, 1, 1)
+      if b.units < b.cheap then
+        tt:AddLine("Limitado ao que o leilao vende em um dia (vende/h x 24).", 0.6, 0.6, 0.6, true)
       end
-      if q > 0 then tt:AddDoubleLine("A venda ate esse preco:", q .. " un" .. AgeText(d.t), 1, 1, 1, 1, 1, 1) end
+      tt:AddLine("Baixa passageira: o grosso dos anuncios continua perto da media.", 0.6, 0.6, 0.6, true)
+    else
+      tt:AddLine("Nao conferido: sem foto recente das listagens. Clique na linha (ou nas setinhas da secao) pra "
+        .. "pesquisar e ver se e baixa passageira ou queda do mercado.", 1, 0.5, 0.25, true)
     end
     AddSalesLine(tt, id)
     tt:AddLine("Media de " .. mk.obs .. " observacoes em " .. mk.days .. " dias. Item que vende pouco "
@@ -282,7 +330,8 @@ local function DealRow(d)
   local name = NameOf(d.id)
   local row = { name = name, icon = d.id, link = d.id, pct = d.pct, stale = d.stale,
     sub = "agora " .. Money(d.price),
-    value = string.format("%sate %s  %.0f%%|r", Color(d.pct), Money(d.upTo), d.pct), queries = { Exact(name) } }
+    value = string.format("%sate %s  %.0f%%|r", Color(d.pct), Money(d.upTo), d.pct), queries = { Exact(name) },
+    money = "ate " .. Money(d.upTo), profit = d.profit }
   row.line1 = string.format("  %s: %scompre ate %s%s  (agora %s, %.0f%%)%s", name, Color(d.pct), Money(d.upTo),
     END, Money(d.price), d.pct, StaleTag(d.stale))
   row.line2 = GRAY .. "      desencanto ~" .. Money(d.de) .. " por item (media)" .. END
@@ -300,13 +349,22 @@ local function DealRow(d)
   return row
 end
 
--- coluna "% compra": lucro % vendendo agora pelo menor anuncio (ja sem a
--- taxa) sobre o que voce pagou na ultima compra do item da linha
-local function AddBuyPct(row)
+-- coluna "% custo": lucro % vendendo agora pelo menor anuncio (ja sem a
+-- taxa) sobre quanto custou o que voce tem do item. O custo e o do estoque
+-- no extrato (compra, fabricacao com o custo dos materiais ou desencanto);
+-- sem estoque com custo, o da ultima compra. items = Totals(nil).items
+local function AddCostPct(row, items)
   local id = type(row.link) == "number" and row.link or nil
   if not id then return end
-  local unit, src, t = LastBuy(id)
-  if not unit then return end
+  local unit, q, src = StockCostIn(items, id)
+  local label, t
+  if unit then
+    label = "Custo do estoque (" .. src .. ", " .. FmtQty(q) .. " un.):"
+  else
+    unit, src, t = LastBuy(id)
+    if not unit then return end
+    label = "Pago (" .. src .. "):"
+  end
   local p = Price(id)
   if not p then return end
   local profit = p * (1 - Fee()) - unit
@@ -315,7 +373,7 @@ local function AddBuyPct(row)
   row.buyText = string.format("%s%.0f%%|r", Color(pct), pct)
   -- textos prontos pro tooltip (a janela nao enxerga ProfitText/AgeText)
   row.buyInfo = {
-    "Pago (" .. src .. "):", Money(unit) .. AgeText(t),
+    label, Money(unit) .. AgeText(t),
     "Vendendo agora a " .. Money(p) .. " (taxa " .. FmtQty(DB.fee or 0) .. "%):",
     ProfitText(profit, pct) .. " cada",
   }
@@ -336,7 +394,7 @@ function BuildModel()
   if favSort == "giro" then table.sort(fRows, ByKeyThenPct("rate"))
   elseif favSort == "lucro/h" then table.sort(fRows, ByKeyThenPct("profitHour"))
   else table.sort(fRows, BySortPct) end
-  S[#S + 1] = { key = "fav", title = "FAVORITOS", note = "botao Receitas pra escolher, melhores primeiro",
+  S[#S + 1] = { key = "fav", title = "FAVORITOS", note = "aba Receitas pra escolher, melhores primeiro",
     sortLabel = favSort ~= "%" and favSort or nil, valueLabel = "lucro",
     rows = fRows, empty = {
       line1 = "  " .. GRAY .. "nenhum ainda - clique em Receitas e escolha" .. END,
@@ -348,24 +406,27 @@ function BuildModel()
           .. "o lucro de comprar o material, fazer e revender.", 0.8, 0.8, 0.8, true)
       end } }
 
-  -- abaixo da media: item acompanhado que esta barato agora (flip)
+  -- material barato: item que voce compra, abaixo da media e sem queda do
+  -- mercado (flip); com lucro total conhecido primeiro
   local mRows = {}
-  for id in pairs(WatchedItems()) do
+  for id in pairs(BuyItems()) do
     local mk = Market(id)
     if mk and mk.flip then mRows[#mRows + 1] = FlipRow(id, mk) end
   end
-  table.sort(mRows, BySortPct)
-  S[#S + 1] = { key = "flip", title = "ABAIXO DA MEDIA",
-    note = "comprar agora e revender pela media de 7 dias, melhores primeiro", valueLabel = "lucro",
+  table.sort(mRows, ByKeyThenPct("total"))
+  S[#S + 1] = { key = "flip", title = "MATERIAL BARATO",
+    note = "o que voce compra, abaixo da media de 7 dias: mais lucro total primeiro", valueLabel = "lucro",
     rows = mRows, empty = {
-      line1 = "  " .. GRAY .. "nenhum item acompanhado esta abaixo da media agora" .. END,
-      name = GRAY .. "nada abaixo da media agora" .. END, value = "",
+      line1 = "  " .. GRAY .. "nenhum material que voce compra esta abaixo da media agora" .. END,
+      name = GRAY .. "nada barato agora" .. END, value = "",
       tip = function(tt)
-        tt:AddLine("Abaixo da media", 1, 1, 1)
-        tt:AddLine("Aqui aparece o item acompanhado (favoritos, pos, essencias, tecidos, OUTROS, MINHAS "
-          .. "COMPRAS) cujo menor preco de agora (da ultima hora) esta abaixo da media dos ultimos 7 dias "
-          .. "o bastante pra comprar e revender pela media com a sua margem (" .. (DB.margin or 15)
-          .. "%), ja tirando a taxa.", 0.8, 0.8, 0.8, true)
+        tt:AddLine("Material barato", 1, 1, 1)
+        tt:AddLine("Aqui aparece o que voce compra (materiais dos favoritos, OUTROS e MINHAS COMPRAS; fora "
+          .. "material de NPC e o que voce mesmo fabrica ou desencanta) quando o menor preco de agora (da "
+          .. "ultima hora, sem o seu anuncio) esta abaixo da media de 7 dias o bastante pra revender pela "
+          .. "media com a sua margem (" .. FmtQty(DB.margin or 15) .. "%), ja tirando a taxa.", 0.8, 0.8, 0.8, true)
+        tt:AddLine("Queda do mercado nao aparece: quando ja tem mais anuncio barato do que perto da media, "
+          .. "a media e que esta atrasada.", 0.8, 0.8, 0.8, true)
         tt:AddLine("A media precisa de preco de pelo menos 2 dias: pesquise em dias diferentes.",
           0.8, 0.8, 0.8, true)
       end } }
@@ -386,7 +447,8 @@ function BuildModel()
       if p1 >= p2 then how, profit, cost, buy = "Greater -> 3 Lesser", p1, g, e[3]
       else how, profit, cost, buy = "3 Lesser -> Greater", p2, 3 * l, e[2] end
       row.pct = Pct(profit, cost)
-      row.sub, row.value, row.stale = how, ProfitText(profit, row.pct), ls or gs
+      row.sub, row.stale = how, ls or gs
+      SetProfit(row, profit, row.pct)
       row.icon, row.link = buy, buy
       row.giroItem = (buy == e[3]) and e[2] or e[3] -- giro de quem voce vende
       row.queries[2] = Exact(NAMES[buy]) -- o que comprar fica na tela do leilao
@@ -427,7 +489,8 @@ function BuildModel()
       local cost = c * b[4]
       profit = bolt * (1 - fee) - cost
       row.pct = Pct(profit, cost)
-      row.value, row.stale = ProfitText(profit, row.pct), cs or bs
+      row.stale = cs or bs
+      SetProfit(row, profit, row.pct)
       row.line1 = string.format("  %s: %sLucro %s (%.0f%%)%s%s",
         b[1], Color(row.pct), Money(profit), row.pct, END, StaleTag(cs, bs))
       row.line2 = GRAY .. "      " .. b[4] .. "x tecido " .. Money(cost) .. "  |  Bolt " .. Money(bolt)
@@ -525,8 +588,9 @@ function BuildModel()
   table.sort(wRows, function(a, b) return a.name < b.name end)
   S[#S + 1] = { key = "watch", title = "OUTROS (so preco de venda)", valueLabel = "preco", rows = wRows,
     hideEmpty = true }
+  local items = Totals(nil).items -- o extrato uma vez so, pra todas as linhas
   for _, s in ipairs(S) do
-    for _, row in ipairs(s.rows) do AddBuyPct(row) end
+    for _, row in ipairs(s.rows) do AddCostPct(row, items) end
   end
   return S
 end
@@ -554,3 +618,4 @@ NS.FAV_SORTS = FAV_SORTS
 NS.RecipeTipBody = RecipeTipBody
 NS.BuildModel = BuildModel
 NS.BuildReport = BuildReport
+NS.RowProfitHour = RowProfitHour

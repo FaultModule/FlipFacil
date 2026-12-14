@@ -28,7 +28,9 @@ pesquisa automática do próprio addon), e guarda isso entre sessões.
    - para itens ligados aos seus favoritos: o lucro de transformar aquele
      item (ex.: passar o mouse no `Copper Ore` mostra
      `-> Copper Bar: 10s (50%)`, por craft) e o custo pra fazer o item;
-   - a média de 7 dias e o aviso **ABAIXO DA MEDIA!** (ver item 11).
+   - a média de 7 dias e o aviso **ABAIXO DA MEDIA!** — ou, quando a foto
+     do leilão mostra queda do mercado, **Preço caiu** em âmbar (ver
+     item 11).
 
 2. **Janela principal** (`/ff` ou botão no minimapa) — fica em
    `FrameStrata` `HIGH` (acima da maioria dos componentes do jogo, como
@@ -38,8 +40,9 @@ pesquisa automática do próprio addon), e guarda isso entre sessões.
    menos lucrativo:
    - **FAVORITOS** (no topo): as receitas que você escolheu, de qualquer
      profissão (ver item 3);
-   - **ABAIXO DA MÉDIA**: itens acompanhados que estão baratos agora,
-     comparando com a média de 7 dias (ver item 11);
+   - **MATERIAL BARATO**: o que você compra (materiais dos favoritos,
+     OUTROS e MINHAS COMPRAS) que está abaixo da média de 7 dias agora,
+     sem ser queda do mercado; mais lucro total primeiro (ver item 11);
    - **ESSÊNCIAS**: arbitragem entre Lesser e Greater (comprar uma forma e
      vender na outra);
    - **TECIDOS -> BOLT**: tecido cru em Bolt (Tailoring);
@@ -74,15 +77,38 @@ pesquisa automática do próprio addon), e guarda isso entre sessões.
      fechado ou com outra pesquisa rodando;
    - preço com mais de 1 hora ganha um **ícone de relógio**.
 
-   No topo: **Pesquisar tudo** (vira **Parar** durante a pesquisa),
-   **Pesquisar favoritos**, **Receitas** e **?** (ajuda rápida). Embaixo
-   deles, a barra de status mostra o progresso da pesquisa e, parada,
-   "Última pesquisa: há X min". No rodapé dá pra **editar a taxa do leilão
-   e a margem** direto (digita e Enter), sem comando. Com a taxa em 0, o
-   rótulo fica vermelho ("zerada!"): todo lucro apareceria maior do que é.
-   Banco novo começa com taxa de 5% (leilão da facção).
+   **Visual**: cara de app de corretora — fundo escuro liso, cartões com
+   borda fina, texto claro com cinza nos rótulos, fonte estreita pros
+   números. O verde do FlipFacil fica só na ação principal e na aba
+   escolhida; as cores de resultado (verde-água = lucro 10%+, âmbar = 3%+,
+   vermelho = abaixo de 3% ou prejuízo) aparecem sempre junto de um sinal ou
+   texto. Todas as janelas do addon seguem o mesmo visual.
 
-3. **Receitas favoritas de todas as profissões** (`/ff receitas` ou botão
+   De cima pra baixo:
+   - **Abas** na barra de título: **Mercado** (esta janela), **Extrato**,
+     **Gráficos**, **Receitas** e **Upar** abrem as outras janelas; **?**
+     mostra a ajuda rápida (clique: os comandos no chat).
+   - **4 cartões**: resultado de hoje (o saldo do Extrato, com os 7 dias
+     embaixo), dinheiro a caminho do correio, estoque (quanto vale no leilão
+     o que você comprou e não vendeu) e a **melhor oportunidade agora** (a
+     linha com mais lucro por hora e preço fresco; sem giro medido, a de
+     maior %). Clique nos três primeiros abre o Extrato; no da melhor
+     oportunidade, os gráficos do item.
+   - **Pesquisar tudo** (vira **Parar**, vermelho, durante a pesquisa),
+     **Pesquisar favoritos** e a busca **Filtrar itens**: mostra só as
+     linhas com aquele texto no nome, em todas as seções (inclusive as
+     escondidas); Esc ou o "x" limpam.
+   - A linha de status mostra o progresso da pesquisa (com uma barra fina)
+     e, parada, "Última pesquisa: há X min".
+   - O cabeçalho das colunas e a lista. O lucro de cada linha vem com um
+     **selo colorido de %**. **Ctrl+clique** numa linha abre os gráficos do
+     item (item 15).
+   - No rodapé dá pra **editar a taxa do leilão e a margem** direto (digita
+     e Enter), sem comando, e a legenda das cores. Com a taxa em 0, o rótulo
+     fica vermelho ("zerada!"): todo lucro apareceria maior do que é. Banco
+     novo começa com taxa de 5% (leilão da facção).
+
+3. **Receitas favoritas de todas as profissões** (`/ff receitas` ou aba
    **Receitas**):
    - **Catálogo** (arquivo `Catalogo.lua`): as **1099 receitas do Classic**
      que fazem item, de todas as profissões — Alchemy 112, Blacksmithing
@@ -148,7 +174,7 @@ Mortar`) não entra, porque não faz item novo pra vender.
      profissão sua ainda não foi lida.
    - A `Red Mageweave Bag` já vem favoritada na primeira vez que o addon
      carrega.
-   - **Janela Receitas** (`/ff receitas`, botão **Receitas** ou botão
+   - **Janela Receitas** (`/ff receitas`, aba **Receitas** ou botão
      direito no minimapa): lista todas as receitas (catálogo + lidas do
      jogo) e os itens de coleta, com o lucro de cada receita (ou o preço do
      item de coleta), busca por nome de produto ou material, filtro por
@@ -198,11 +224,12 @@ Mortar`) não entra, porque não faz item novo pra vender.
      preço de vendedor (NPC) não é pesquisado, e uma busca que já cobre outra
      não se repete (`Iron Ore` já traz `Dark Iron Ore`).
    - **Uma seção só** (setinhas ao lado do título, ou
-     `/ff pesquisar essencias|tecidos|pos|compras|outros`): só as buscas
-     daquela seção — ESSENCIAS = `Essence`; TECIDOS -> BOLT = os 5 tecidos;
-     POS = `Dust`; FAVORITOS = produtos e materiais das receitas; MINHAS
-     COMPRAS e OUTROS = os itens delas — mais a busca por item (giro) dos
-     itens da seção. O que cada seção pesquisa fica em `SECTION_SCAN`.
+     `/ff pesquisar essencias|tecidos|pos|compras|outros|barato`): só as
+     buscas daquela seção — ESSENCIAS = `Essence`; TECIDOS -> BOLT = os 5
+     tecidos; POS = `Dust`; FAVORITOS = produtos e materiais das receitas;
+     MINHAS COMPRAS e OUTROS = os itens delas; MATERIAL BARATO = os itens
+     da seção — mais a busca por item (giro) dos itens da seção. O que
+     cada seção pesquisa fica em `SECTION_SCAN`.
    - Depois das buscas de preço, as duas pesquisas fazem uma busca **por
      item** (a mesma que a tela do leilão faz quando você clica num item)
      pra cada produto favorito, item de OUTROS e de MINHAS COMPRAS; o
@@ -223,6 +250,12 @@ Mortar`) não entra, porque não faz item novo pra vender.
      sobraram 150 a 30s 5c → 70 vendidos em 2 h = **35/h**. Listagem nova
      (mesmo mais barata) não entra, e leilão caro que expirou ou foi
      cancelado também não;
+   - a foto separa os **seus anúncios** dos outros. O que compram do seu
+     anúncio conta como venda, e o que você anuncia ou tira sem vender
+     (cancelou, expirou) muda a foto anterior na hora: cancelar pra
+     anunciar de novo não parece venda, e o que compram do seu lote novo
+     entre duas pesquisas aparece. O seu anúncio fica fora do preço de
+     agora, do MATERIAL BARATO e da concorrência na ajuda de anunciar;
    - as medições se acumulam, com as recentes pesando mais (uma medição
      de 2 dias atrás vale metade);
    - mostra `35/h` ou, pra item lento, `12/dia`. Em cinza com `~` enquanto
@@ -243,16 +276,19 @@ Mortar`) não entra, porque não faz item novo pra vender.
    leilão, também conta como medição.
 
    As colunas têm um **cabeçalho único** em cima da lista
-   (`Item | % Compra | Venda/h | Lucro`), que não rola; passar o mouse em
+   (`Item | % Custo | Venda/h | Lucro`), que não rola; passar o mouse em
    cada uma explica o que ela mostra.
 
-   **Coluna `% Compra`** (à esquerda do `Venda/h`): pra item que você
-   comprou, quanto lucraria em % vendendo agora pelo menor anúncio (já sem
-   a taxa) sobre o preço por unidade da **última compra** — a compra mais
-   nova do Extrato ou, sem ela, o custo médio de Minhas compras. Mesmas
-   cores do lucro (verde 10%+, amarelo 3%+, vermelho abaixo); o tooltip da
-   linha mostra o preço pago e a conta. Fica vazia em item que você não
-   comprou ou sem preço do leilão.
+   **Coluna `% Custo`** (à esquerda do `Venda/h`): quanto você lucraria em
+   % vendendo agora pelo menor anúncio (já sem a taxa) sobre **quanto custou
+   o que você tem do item**. O custo é o do estoque no Extrato: comprado,
+   fabricado (o custo dos materiais vai pro produto: Bolt feito com Linen
+   comprado a 17,8c custa 35,6c) ou saído do desencanto (o custo do item
+   dividido entre o pó e as essências). Sem estoque no Extrato, usa o preço
+   da última compra (Extrato ou, sem ela, o custo médio de Minhas compras).
+   Mesmas cores do lucro (verde-água 10%+, âmbar 3%+, vermelho abaixo); o
+   tooltip da linha mostra o custo, de onde veio e a conta. Fica vazia em
+   item sem custo conhecido ou sem preço do leilão.
 
 6. **Preço de vendedor (NPC)** — ao abrir qualquer vendedor, o addon guarda o
    preço de tudo que ele vende. Material de NPC (linha, tinta, frasco,
@@ -280,7 +316,7 @@ Mortar`) não entra, porque não faz item novo pra vender.
    - **Manual** (reserva, ou pra outros itens): `/ff comprei [item] preco
 [qtd]`.
 
-9. **Upar profissão** (`/ff upar` ou botão **Upar**) — escolha a profissão
+9. **Upar profissão** (`/ff upar` ou aba **Upar**) — escolha a profissão
    (as suas aparecem primeiro) e o nível atual (vem preenchido com o seu;
    **Meu nível** volta pra ele). O addon mostra quanto custa ir até 300
    (ou até o nível que você digitar). Funciona **mesmo sem ter a
@@ -319,7 +355,7 @@ Mortar`) não entra, porque não faz item novo pra vender.
      Cloth) é feito em vez de comprado quando sai mais barato que o leilão;
    - o custo de aprender as receitas no treinador não entra.
 
-10. **Extrato** (`/ff extrato` ou botão **Extrato** no topo da janela) —
+10. **Extrato** (`/ff extrato` ou aba **Extrato** da janela principal) —
     quanto você gastou no leilão, quanto voltou das vendas e se está **no
     verde ou no vermelho**. Tudo entra sozinho:
     - **comprou** — na hora da compra, com o valor pago (commodity: o preço
@@ -332,7 +368,15 @@ Mortar`) não entra, porque não faz item novo pra vender.
       inclusive de venda que aconteceu com você offline. Sem isso, commodity
       conta como se o lote todo tivesse vendido (`vendeu ~N`), mas os avisos
       do mesmo anúncio, somados com as vendas exatas dele, nunca passam do
-      tamanho do lote;
+      tamanho do lote. Vários avisos sem quantidade do mesmo anúncio
+      aparecem numa linha só (`- N avisos`), com o valor do que falta do
+      lote (`ja contado` quando o lote já está todo nas outras vendas
+      dele). Duas vendas parciais do mesmo lote com o mesmo valor se
+      separam pela hora da carta, e a linha da aba Leilões só completa
+      aviso do mesmo anúncio (ou aviso que veio sem número). Aviso cuja
+      carta devia ter chegado há mais de 1 h e não está no correio sai
+      sozinho do extrato quando você fecha o correio (o chat avisa); se a
+      carta aparecer depois, ela entra quando você pegar;
     - **vendeu** — quando você pega o dinheiro no correio: valor exato da
       nota do leilão (preço de venda menos a taxa, com o comprador). Fica no
       lugar do "a receber", na hora em que achou comprador. Cada comprador de
@@ -344,7 +388,11 @@ Mortar`) não entra, porque não faz item novo pra vender.
     - **depósito perdido** — anúncio que expirou ou foi cancelado. Quando o
       anúncio **vende**, o jogo também avisa que ele saiu da lista; o addon
       espera 3 segundos e, se veio o aviso de venda, não conta perda (o
-      depósito volta junto com o dinheiro);
+      depósito volta junto com o dinheiro). Anúncio que o addon não viu ser
+      criado não tem o depósito guardado: commodity entra com o que o jogo
+      cobra na menor duração que bate com o tempo que faltava
+      (`(estimado)`, com `~` — pode ter sido mais); item comum fica de
+      fora, e o chat avisa uma vez;
     - **fez** — você fabricou algo (o jogo avisa cada craft) ou converteu
       essência (1 Greater ↔ 3 Lesser, percebida pela mudança nas bolsas).
       Não mexe no dinheiro: o **custo dos materiais comprados passa pro
@@ -355,11 +403,17 @@ Mortar`) não entra, porque não faz item novo pra vender.
       aparece mais sozinho com 0c. Se você vende mais de um item do que
       comprou/fez e os materiais da receita dele foram comprados (e nenhum
       craft visto vai usá-los), o addon supõe que você fabricou (`fez ~N`,
-      "estimado" no tooltip) — cobre o que foi fabricado antes desta versão;
+      "estimado" no tooltip) — cobre o que foi fabricado antes desta versão.
+      Crafts da mesma receita com menos de 5 min entre um e outro viram uma
+      linha só, mesmo com compras ou vendas de outros itens no meio; a
+      linha só fecha com movimento do produto ou de um material;
     - **desencantou** — você desencantou um item (o addon junta o feitiço
       Disenchant com o item clicado na bolsa e com o que veio na janela de
-      saque). Também não mexe no dinheiro: o **custo do item passa pro que
-      saiu dele**, dividido pelo preço de cada um no leilão. Ex.: comprou
+      saque; clique em item que não desencanta, como mexer numa pilha de pó
+      logo antes, não conta, e sem clique nem nome do alvo vale o item do
+      desencanto anterior, até 5 min). Também não mexe no dinheiro: o
+      **custo do item passa pro que saiu dele**, dividido pelo preço de
+      cada um no leilão. Ex.: comprou
       108 luvas e desencantou → as luvas saem do estoque e o Strange Dust
       (e a essência, se veio) fica com o custo delas; no "por item" o lucro
       aparece no pó, com a linha "usou 108 Embossed Leather Gloves"
@@ -379,33 +433,52 @@ Mortar`) não entra, porque não faz item novo pra vender.
     que é de antes porque o dinheiro leva 1h: carta pega menos de 1h depois
     do começo só pode ser de venda anterior.
 
-    Embaixo: **Gasto**, **Retorno** + **no correio** e o **Saldo** grande
-    (retorno + o que está no correio − gasto), em verde ou vermelho. Se
-    sobrou coisa comprada ou fabricada e ainda não vendida, mostra quanto
-    ela vale no leilão e como fica o saldo se vender tudo. **Período**:
-    hoje, 7 dias, 30 dias ou tudo; **Ver**: cada movimento (agrupado por
-    dia, com o saldo do dia) ou **por item** (gastou, voltou, saldo e quanto
-    falta vender de cada um, com os materiais usados embaixo do produto).
-    Ao fechar o correio, o chat resume quantas vendas entraram.
+    Embaixo, 4 cartões: o **Saldo do período** (retorno + o que está no
+    correio − gasto, verde-água ou vermelho), **Gasto**, **Retorno** e **No
+    correio**; passar o mouse mostra o valor exato. Se sobrou coisa comprada
+    ou fabricada e ainda não vendida, a linha de baixo mostra quanto ela vale
+    no leilão e como fica o saldo se vender tudo. No alto, dois grupos de
+    botões: o período (**Hoje**, **7 dias**, **30 dias**, **Tudo**) e a
+    visão — **Movimentos** (cada movimento, agrupado por dia, com o saldo do
+    dia) ou **Por item** (gastou, voltou, saldo e quanto falta vender de
+    cada um, com os materiais usados embaixo do produto). Ao fechar o
+    correio, o chat resume quantas vendas entraram.
 
-11. **Média de 7 dias e ABAIXO DA MÉDIA** — o preço de agora é só o menor
-    anúncio da última busca (um anúncio barato sozinho muda tudo). Por
-    isso o addon guarda também um resumo por dia de cada item que aparece
-    nas buscas e calcula a **média de mercado dos últimos 7 dias**: a
-    mediana das médias de cada dia, pra um dia estranho (alguém despejando
-    barato) não puxar a média. Buscas do mesmo item a menos de 30 min uma
-    da outra contam como uma só.
+11. **Média de 7 dias e MATERIAL BARATO** — o preço de agora é só o menor
+    anúncio de outro vendedor na última busca (um anúncio barato sozinho
+    muda tudo; o seu não conta: a busca por item separa os seus anúncios e
+    a busca por nome, que não separa, descarta o menor preço quando ele
+    pode ser o seu). Por isso o addon guarda também um resumo por dia de
+    cada item que aparece nas buscas e calcula a **média de mercado dos
+    últimos 7 dias**: a mediana das médias de cada dia, pra um dia
+    estranho (alguém despejando barato) não puxar a média. Buscas do mesmo
+    item a menos de 30 min uma da outra contam como uma só.
+    - **Baixa passageira ou queda do mercado**: a média é a mediana dos
+      dias e demora a acompanhar uma queda. Por isso o addon olha a foto da
+      última busca por item (até 1 h): se já tem **mais unidade barata**
+      (até o "compre até") **do que perto da média** (até 10% acima ou
+      abaixo), é queda — a média é que está atrasada, e não é oportunidade.
+      Na baixa passageira, poucas unidades estão baratas e o grosso dos
+      anúncios continua perto da média.
     - **Tooltip**: linha `Media 7 dias` (ex.: `agora 20% abaixo  25s (3
       dias)`) e, quando dá pra comprar agora e revender pela média com a
       sua margem (já tirando a taxa), o aviso **ABAIXO DA MEDIA!** com o
-      lucro e até quanto comprar.
-    - **Janela principal**: seção **ABAIXO DA MÉDIA**, logo depois dos
-      FAVORITOS, com os itens acompanhados (favoritos e os materiais deles,
-      pós, essências, tecidos, OUTROS, MINHAS COMPRAS) que estão baratos
-      agora, o melhor primeiro. O tooltip da linha mostra o "compre até",
-      quanto tem à venda até esse preço (pela última busca por item) e o
-      giro. As setinhas do título (ou `/ff pesquisar media`) conferem se
-      continuam baratos.
+      lucro e até quanto comprar (`nao conferido` quando não tem foto
+      recente pra saber se é queda). Na queda, a linha mostra `caiu: agora
+      X% abaixo` e o aviso **Preço caiu** em âmbar, sem o "compre até".
+    - **Janela principal**: seção **MATERIAL BARATO**, logo depois dos
+      FAVORITOS, só com o que você **compra** — materiais dos favoritos,
+      OUTROS e MINHAS COMPRAS —, fora material de NPC e o que você mesmo
+      fabrica ou desencanta (pra esses, preço abaixo da média quer dizer
+      "segure, não venda agora", e a ajuda na hora de anunciar já avisa).
+      Queda do mercado não aparece. Ao lado do nome, o **lucro total
+      possível**: as unidades à venda até o "compre até" × o lucro de cada
+      uma revendendo pela média, no máximo o que o leilão vende em um dia
+      pelo giro. A seção ordena por ele; sem foto recente, a linha mostra
+      `nao conferido` e fica no fim. O tooltip da linha mostra o "compre
+      até", quantas unidades estão baratas e quantas perto da média. As
+      setinhas do título (ou `/ff pesquisar barato`) fazem a busca por item
+      que confere.
     - Só avisa com preço de **2 dias ou mais** e com o preço de agora com
       menos de 1 hora. Item que vende pouco (vende/h baixo) demora pra
       revender: olhe o giro antes de comprar.
@@ -441,7 +514,7 @@ Mortar`) não entra, porque não faz item novo pra vender.
       de quanto dá lucro** (custo + taxa) e o **preço da sua margem**;
     - o **resultado do preço digitado**, por unidade e no total da
       quantidade: quanto você recebe já sem a taxa do leilão e o lucro —
-      verde com lucro na margem, amarelo com lucro abaixo da margem,
+      verde-água com lucro na margem, âmbar com lucro abaixo da margem,
       vermelho **PREJUIZO**. O depósito não entra na conta: ele volta
       quando o item vende;
     - o mesmo preço comparado com a **última compra** do item (a compra
@@ -456,7 +529,10 @@ Mortar`) não entra, porque não faz item novo pra vender.
       anúncio abaixo do que o NPC paga (comprar e vender pro vendedor dá
       lucro), menor anúncio abaixo do seu custo (vender agora dá prejuízo:
       talvez valha esperar), preço acima do menor anúncio (só vende depois
-      dos mais baratos), preço bem abaixo da média, equipamento que rende
+      dos mais baratos; num commodity com giro, quantas unidades ficam na
+      sua frente e em quantos minutos elas somem), **anúncio de 48h** de
+      commodity (o depósito é o maior e se perde se não vender; mostra o de
+      12h pra comparar), preço bem abaixo da média, equipamento que rende
       mais desencantado, **essência que rende mais na outra forma** (3
       Lesser valem mais que 1 Greater, ou o contrário: junte ou quebre
       antes) e **lote grande demais pro giro** (anunciar de uma vez mais do
@@ -465,7 +541,14 @@ Mortar`) não entra, porque não faz item novo pra vender.
     - botão **Usar X**: põe o preço sugerido na tela de venda — logo abaixo
       do menor anúncio de outro vendedor (1c abaixo, ou 1s quando o leilão
       não mostra o cobre), igual ao seu anúncio se ele já é o mais barato,
-      ou a média de 7 dias se ninguém está vendendo. Se esse preço ainda dá
+      ou a média de 7 dias se ninguém está vendendo. Num **commodity com
+      giro medido**, os lotes pequenos mais baratos que o leilão leva em
+      até 30 min são ignorados (somem de qualquer jeito, e brigar com eles
+      só baixa o preço): a sugestão fica um passo abaixo do **primeiro lote
+      grande**, e a dica diz quantas unidades ficam na sua frente e em
+      quanto tempo somem. Item que não empilha (roupa, equipamento) segue
+      um passo abaixo do mais barato: quem é o mais barato leva quase toda
+      a procura. Se esse preço ainda dá
       lucro, mesmo abaixo da sua margem, ele fica (a dica do botão mostra o
       lucro e a margem): a margem é meta, não trava, porque anunciar acima
       do menor anúncio só faz o item ficar parado. Se dá prejuízo, sobe pro
@@ -504,6 +587,56 @@ Mortar`) não entra, porque não faz item novo pra vender.
     mostra "Você vendeu há X por Y" quando você vendeu o item nas últimas
     24 h.
 
+15. **Gráficos** (`/ff graficos`, aba **Gráficos** da janela principal,
+    **Ctrl+clique** numa linha ou clique no cartão da melhor oportunidade)
+    — uma janela com os gráficos que ajudam a decidir o que comprar, quando
+    vender e se você está ganhando. No alto, quatro abas e o período
+    (**Hoje**, **7 dias**, **30 dias**, **Tudo** — no máximo 90 dias). Cada
+    aba tem 4 cartões de indicador (passar o mouse mostra a explicação e o
+    valor exato) e os gráficos. Toda barra e todo ponto têm dica com os
+    números, e todo gráfico tem o botão **Tabela**, que troca o desenho
+    pelos números.
+    - **Resultado** — está ganhando? Cartões: resultado do período (o saldo
+      do Extrato, e embaixo como fica vendendo o estoque), **lucro
+      realizado** (o que voltou menos o custo só do que já vendeu; embaixo,
+      a margem em %), vendido e estoque. Gráficos: **resultado por dia**
+      (por hora em "Hoje"; barra verde-água pra cima, vermelha pra baixo),
+      **saldo acumulado** em degraus e **lucro por item** — os itens que
+      mais deram lucro e, no fim, até 3 de prejuízo (clique: gráficos do
+      item). Segue as contas do Extrato: venda a caminho do correio conta
+      pela estimativa, venda de antes do extrato não conta.
+    - **Item** — vale comprar agora? Escolha o item pela busca ou pelos
+      botões < e > (itens com preço guardado, em ordem de nome). Cartões:
+      preço de agora (e quanto está acima ou abaixo da média), média de 7
+      dias, "compre até" e giro (embaixo, o lote pra anunciar de uma vez: o
+      que vende em 12 h). Gráficos: **preço** no tempo (menor anúncio de
+      cada pesquisa e média de cada dia, com linhas tracejadas da média de
+      7 dias, do "compre até" e do "lucro acima de" — o preço que paga o
+      seu custo depois da taxa) e **livro de ofertas** da última foto do
+      leilão: unidades a cada preço, do mais barato pro mais caro, os seus
+      anúncios em laranja, os dos outros acima do "compre até" apagados,
+      uma linha tracejada no "compre até" e, na dica, quantas unidades há
+      até aquele preço e em quanto tempo somem pelo giro. **Pesquisar**
+      atualiza o item (com o leilão aberto); passar o mouse no nome mostra
+      o tooltip do item.
+    - **Oportunidades** — onde está o dinheiro agora? **Lucro × giro**: cada
+      linha da janela principal com giro medido vira um ponto (mais alto =
+      mais lucro em %, mais à direita = vende mais rápido; eixo do giro em
+      escala log), na cor do grupo — receitas, revenda (MATERIAL BARATO) ou
+      desencanto —, com a linha da sua margem e o nome dos 3 de mais lucro
+      por hora; preço antigo fica apagado. Embaixo, as 8 com mais **lucro
+      por hora possível**. Clique num ponto ou barra: gráficos do item.
+      Esta aba é sempre "agora" (sem período).
+    - **Horários** — quando anunciar? Cartões: melhor hora e melhor dia da
+      semana (pelo dinheiro vendido), número de vendas e valor médio por
+      venda. Colunas do valor vendido por hora do dia e por dia da semana,
+      pela hora em que a venda achou comprador.
+
+    A janela redesenha sozinha (no máximo uma vez por segundo) quando os
+    dados mudam, só se estiver aberta. Arquivos novos na 1.2: depois de
+    atualizar, **feche e abra o jogo** (o `/reload` não carrega arquivo
+    novo).
+
 ## Comandos
 
 | Comando                                   | Efeito                                                                                                                                                     |
@@ -511,10 +644,11 @@ Mortar`) não entra, porque não faz item novo pra vender.
 | `/ff`                                     | abre/fecha a janela                                                                                                                                        |
 | `/ff pesquisar`                           | pesquisa todos os itens rastreados (precisa do leilão aberto)                                                                                              |
 | `/ff pesquisar fav`                       | pesquisa só os itens dos favoritos (mais rápido)                                                                                                           |
-| `/ff pesquisar essencias`                 | atualiza só uma seção da janela (também `tecidos`, `pos`, `compras`, `outros`, `media` = ABAIXO DA MÉDIA) — igual às setinhas ao lado do título            |
+| `/ff pesquisar essencias`                 | atualiza só uma seção da janela (também `tecidos`, `pos`, `compras`, `outros`, `barato` = MATERIAL BARATO; `material` e o antigo `media` também valem) — igual às setinhas ao lado do título |
 | `/ff receitas`                            | abre/fecha a janela de receitas pra escolher os favoritos (todas as profissões, mais ervas, minérios, couros e peixes)                                     |
 | `/ff upar`                                | abre/fecha a janela Upar: custo de upar uma profissão até 300, com rota, lista de compras e sobras                                                         |
 | `/ff extrato`                             | abre/fecha o Extrato: gasto, retorno e saldo (verde/vermelho) das compras e vendas no leilão                                                               |
+| `/ff graficos`                            | abre/fecha a janela Gráficos: resultado por dia, lucro por item, preço e livro de ofertas, lucro × giro, horários de venda (também `grafico`, `charts`)    |
 | `/ff limparextrato`                       | apaga o extrato e conta do zero a partir de agora (venda que já tinha comprador fica fora do saldo quando o dinheiro chegar)                               |
 | `/ff fav [item]`                          | (des)favorita a receita que faz o item, ou a receita do material (ex.: minério); item de coleta (ex.: erva) ou sem receita conhecida: acompanha só o preço |
 | `/ff receita [Produto] = 2 [Mat] 1 [Mat]` | cria uma receita na mão e já favorita (número antes de cada item = quantidade)                                                                             |
@@ -604,10 +738,14 @@ item 3 das funcionalidades.
   totalmente comprados, e para no primeiro nível que sobrou algo. Só mede
   se as fotos estão entre 2 min e 12 h de distância; antes de somar, o
   acumulado é multiplicado por `0.5 ^ (tempo desde a última medição / 2
-dias)`. Taxa = vendidos / horas observadas.
+dias)`. Taxa = vendidos / horas observadas. O livro comparado tem os
+  anúncios de todos (`lv` dos outros + `mine` seus); anúncio seu criado ou
+  tirado sem vender entra ou sai da foto anterior na hora (`OwnChanged`),
+  se ela é de antes dele.
 - **Lucro/h possível**: lucro por craft × (vendas/h do produto ÷ quantos a
   receita faz).
-- **Cores**: verde ≥ 10% de lucro, amarelo ≥ 3%, vermelho abaixo disso.
+- **Cores**: verde-água ≥ 10% de lucro, âmbar ≥ 3%, vermelho abaixo disso
+  (`ProfitLevel` em `Core/Util.lua`; sempre junto do sinal ou do texto).
 - **Venda mínima (`TargetSell`)**: dado o custo médio pago por um item,
   `custo * (1 + margem/100) / (1 - taxa)` — o preço de venda necessário pra
   o lucro líquido (depois da taxa do leilão) bater a margem configurada.
@@ -623,15 +761,27 @@ dias)`. Taxa = vendidos / horas observadas.
 - **Média de 7 dias** (`Market`): média de cada dia = soma ÷ observações; a
   média de mercado é a **mediana** das médias dos dias dentro dos últimos 7
   (com 2 dias, a média dos dois).
-- **Abaixo da média**: lucro = média × (1 − taxa) − preço de agora, e o % é
-  sobre o preço de agora. Avisa quando o % passa da margem, com preço de 2
-  dias ou mais e o preço de agora com menos de 1 hora. "Compre até" =
-  média × (1 − taxa) ÷ (1 + margem/100).
+- **Material barato**: lucro = média × (1 − taxa) − preço de agora (menor
+  de outro vendedor), e o % é sobre o preço de agora. Avisa quando o %
+  passa da margem, com preço de 2 dias ou mais e o preço de agora com
+  menos de 1 hora. "Compre até" = média × (1 − taxa) ÷ (1 + margem/100).
+  `DipCheck`, na foto da última busca por item (até 1 h): unidades até o
+  "compre até" (`cheap`) e entre 90% e 110% da média (`near`); queda =
+  `cheap > near`. Lucro total = soma de (média × (1 − taxa) − preço) por
+  unidade até o "compre até", do mais barato pra cima, no máximo
+  vendas/h × 24 unidades. Itens da seção: `BuyItems` (materiais dos
+  favoritos, OUTROS, MINHAS COMPRAS) menos material de NPC e `MadeItems`
+  (produto dos favoritos, o que o Extrato mostra que você fabricou ou
+  tirou de desencanto).
 - **Preço sugerido na venda**: custo = Extrato (`StockCost`: custo médio do
   que sobrou, comprado ou fabricado, depois de tirar o que já vendeu),
   senão Minhas compras, senão o custo de fazer hoje; mínimo =
   `TargetSell(custo)`; lucro a partir de `custo / (1 - taxa)`. Sugestão: o
-  seu anúncio, se ele já é o mais barato; senão um passo abaixo do menor
+  seu anúncio, se ele já é o mais barato; num commodity com giro confiável
+  (1 h ou mais observada), `BehindQuickLots`: soma os lotes dos outros, do
+  mais barato pra cima, enquanto cabem no que o giro vende em 30 min, e
+  sugere um passo abaixo do primeiro que não cabe (se o primeiro lote já
+  não cabe, vale a regra seguinte); senão um passo abaixo do menor
   anúncio de outro vendedor (passo = 1c com a caixinha de cobre na tela, 1s
   sem ela); com ninguém vendendo, a média de 7 dias. Se esse preço ×
   (1 − taxa) não passa do custo (prejuízo), ou não tem preço do mercado,
@@ -657,12 +807,12 @@ WoW a cada `/reload` ou logout.
 | `favs`       | `{ [itemID do produto] = true }` — receitas favoritas. A segunda receita de um mesmo item, que só está no catálogo (ex.: `Transmute: Iron to Gold`, que faz `Gold Bar`), usa a chave `-feitiço` (ex.: `[-11479] = true`)                                                                                                                                                                                                                                                                                                            |
 | `watch`      | `{ [itemID] = nome }` — itens só com o preço acompanhado (seção OUTROS): itens de coleta marcados na janela Receitas ou com `/ff fav`, e itens sem receita conhecida                                                                                                                                                                                                                                                                                                                                                                |
 | `vendor`     | `{ [itemID] = preco unitario }` — preço visto em vendedor (NPC)                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `ledger`     | extrato: lista de `{ t, k, id, n, q, v, ... }` com `k` = `compra`, `venda` (com `bid`, `cut`, `dep`, `who` da nota do leilão; `t` = hora em que achou comprador, `took` = hora em que pegou o dinheiro), `receber` (`auction`, `mailAt`; da aba Leilões: `row`, `q`, `gross`; só do aviso: `unit`, `upTo` ou `buyout`), `deposito`, `fez` (fabricou/converteu: `spell`, `made`, `crafts`, `mats = { { id, n, per } }`, sem valor) ou `desenc` (desencantou `q` unidades do item `id`: `out = { { id, n, q } }` o que saiu, `tl` = último desencanto da linha, sem valor). `pre = true` = venda de anúncio de antes do extrato começar (não conta no saldo); últimas 3000 |
+| `ledger`     | extrato: lista de `{ t, k, id, n, q, v, ... }` com `k` = `compra`, `venda` (com `bid`, `cut`, `dep`, `who` da nota do leilão; `t` = hora em que achou comprador, `took` = hora em que pegou o dinheiro, `mailAt` = hora prevista da carta), `receber` (`auction`, `mailAt`; da aba Leilões: `row`, `q`, `gross`; só do aviso: `unit`, `upTo` ou `buyout`), `deposito` (`est = true` = estimado: o addon não viu o anúncio ser criado), `fez` (fabricou/converteu: `spell`, `made`, `crafts`, `mats = { { id, n, per } }`, sem valor) ou `desenc` (desencantou `q` unidades do item `id`: `out = { { id, n, q } }` o que saiu, `tl` = último desencanto da linha, sem valor). `pre = true` = venda de anúncio de antes do extrato começar (não conta no saldo); últimas 3000 |
 | `ledgerFrom` | quando o extrato começou (primeiro movimento ou último `/ff limparextrato`)                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `auctions`   | `{ [auctionID] = { id, n, q, unit ou buyout, dep, t } }` — seus anúncios, pra saber o que vendeu quando o jogo avisa (o aviso só traz o número do anúncio); some depois de 3 dias                                                                                                                                                                                                                                                                                                                                                   |
-| `ui`         | preferências de interface: `collapsed` (seções escondidas), `picker` (filtros da janela Receitas: `prof`, `show`, `sort`), `level` (janela Upar: `prof`, `from`, `to`), `ledger` (Extrato: `period`, `view`), `minimapAngle`, `minimapHide`, `sellHelpOff` (ajuda na hora de anunciar desligada), `buyHelpOff` (ajuda na hora de comprar desligada)                                                                                                                                                                                                                                    |
+| `auctions`   | `{ [auctionID] = { id, n, q, unit ou buyout, dep, t, dur } }` — seus anúncios, pra saber o que vendeu quando o jogo avisa (o aviso só traz o número do anúncio); some depois de 3 dias. `dur` = duração (1 = 12h, 2 = 24h, 3 = 48h): a escolhida ao anunciar ou, sem depósito guardado, a menor que bate com o tempo que faltava (pra estimar o depósito perdido) |
+| `ui`         | preferências de interface: `collapsed` (seções escondidas), `picker` (filtros da janela Receitas: `prof`, `show`, `sort`), `level` (janela Upar: `prof`, `from`, `to`), `ledger` (Extrato: `period`, `view`), `charts` (janela Gráficos: `tab` = aba, `period` = período, `item` = item da aba Item), `favSort` (ordem dos FAVORITOS), `minimapAngle`, `minimapHide`, `sellHelpOff` (ajuda na hora de anunciar desligada), `buyHelpOff` (ajuda na hora de comprar desligada)                                                                                                                                                                                                                                    |
 | `lastScan`   | quando terminou a última pesquisa completa/de favoritos (status "Última pesquisa: há X")                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `depth`      | `{ [itemID] = { t, lv = { { preco, qtd }, ... } } }` — última "foto" das listagens mais baratas de cada item acompanhado                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `depth`      | `{ [itemID] = { t, lv = { { preco, qtd }, ... }, mine, others } }` — última "foto" das listagens mais baratas de cada item acompanhado: `lv` = anúncios dos outros vendedores, `mine` = os seus (mesmo formato; sem anúncio seu, não tem), `others = true` = foto nesse formato (a antiga tinha tudo junto em `lv`) |
 | `market`     | `{ [itemID] = { days = { [dia] = { s = soma, n = observações } }, t, v, d } }` — resumo por dia dos últimos 7 dias, pra média de mercado (dia = dias desde 1970, em UTC); `t`, `v` e `d` = começo, valor e dia da observação atual (buscas a menos de 30 min contam como uma só)                                                                                                                                                                                                                                                    |
 | `sales`      | `{ [itemID] = { sold, hours, n, t } }` — giro acumulado: unidades vendidas estimadas, horas observadas (com peso no tempo), medições e a última                                                                                                                                                                                                                                                                                                                                                                                     |
 | `profRead`   | `{ [profissão] = { t, n, skill } }` — profissões já lidas pelo addon (quando, quantas receitas com item e seu nível na hora), pra faixa "Suas profissões", o aviso de login e o nível da janela Upar                                                                                                                                                                                                                                                                                                                                |
@@ -678,13 +828,14 @@ WoW a cada `/reload` ou logout.
   valor exato quando você pega o dinheiro no correio (antes disso é a
   estimativa, ou o valor da aba Leilões); se outro addon pegar o dinheiro
   sem passar por `TakeInboxMoney`/`AutoLootMailItem`, a venda não entra e
-  o "a receber" fica até 31 dias. Anúncios feitos antes desta versão não
-  têm o depósito guardado, então se expirarem o depósito perdido não
-  aparece. A fabricação estimada (`fez ~N`) supõe que os materiais
-  comprados no período foram usados no produto vendido — se você comprou o
+  o "a receber" sai 1 h depois da hora prevista da carta, quando você
+  fecha o correio (com mais cartas do que o correio mostra, o addon não
+  confere). Anúncio que o addon não viu ser criado não tem o depósito
+  guardado: o perdido é estimado (commodity) ou fica de fora (item). A
+  fabricação estimada (`fez ~N`) supõe que os materiais comprados no
+  período foram usados no produto vendido — se você comprou o
   material pra outra coisa, o custo pode ir pro item errado (o saldo total
-  não muda). Desencanto ainda não leva o custo do item desencantado pro
-  pó/essência. O addon assume que o dinheiro da venda leva 1h pra chegar
+  não muda). O addon assume que o dinheiro da venda leva 1h pra chegar
   (como mostra a aba Leilões neste servidor).
 - **Addons de WoW não conseguem gravar arquivos no disco.** O `/ff log` só
   monta o texto e seleciona ele numa caixa — salvar como arquivo fora do
@@ -736,7 +887,8 @@ WoW a cada `/reload` ou logout.
   de fabricar. Até 3 níveis.
 - **A média de 7 dias só aprende enquanto você pesquisa** no leilão (como o
   giro): item que você não busca há dias não tem média, e com preço de um
-  dia só aparece a média, sem o aviso de ABAIXO DA MÉDIA. É a média dos
+  dia só aparece a média, sem o aviso ABAIXO DA MEDIA! nem a seção MATERIAL
+  BARATO. É a média dos
   menores preços vistos, não do preço em que o item de fato vendeu.
 - **Ajuda na hora de anunciar**: usa a tela de venda do leilão novo
   (`AuctionHouseFrame.CommoditiesSellFrame`/`ItemSellFrame`: `PriceInput`,
@@ -754,10 +906,12 @@ WoW a cada `/reload` ou logout.
   média dos vendedores do Classic e pode ficar ~10% longe (ex.: Weak Flux
   `1s` no catálogo, `90c` no vendedor do Forever com desconto de
   reputação). Só 46 materiais de NPC estão no catálogo.
-- **O giro é uma estimativa.** Quem cancela o próprio leilão mais barato
-  (pra repostar) conta como venda; venda de listagem que foi postada e
-  comprada entre duas pesquisas não aparece; e se o vendedor repõe no mesmo
-  preço, parte da venda some da conta. Serve bem pra comparar quais itens
+- **O giro é uma estimativa.** Outro vendedor que cancela o leilão mais
+  barato (pra repostar) conta como venda; venda de listagem de outro
+  vendedor que foi postada e comprada entre duas pesquisas não aparece; e
+  se ele repõe no mesmo preço, parte da venda some da conta. Os seus
+  anúncios não têm esses erros (o addon ajusta a foto quando você anuncia
+  ou cancela), menos o que expira com o jogo fechado. Serve bem pra comparar quais itens
   giram mais, não como número exato. Só mede enquanto você está no leilão
   pesquisando (o addon não consegue olhar o leilão de longe).
 - O clique numa linha usa a barra de busca da própria tela do leilão
@@ -795,40 +949,43 @@ Todos dividem a tabela `NS`, que o WoW passa pra cada arquivo do addon
 
 | Arquivo | O que faz |
 | --- | --- |
-| `Core/Core.lua` | `NS`, `NS.State`, banco (`OnDBReady`/`SetDB`), cores e `Say` |
+| `Core/Core.lua` | `NS`, `NS.State`, banco (`OnDBReady`/`SetDB`), cores (`BRAND`, `GOOD`, `MID`, `BAD`, `GRAY`: as mesmas no chat e nas janelas) e `Say` |
 | `Data/Items.lua` | IDs e nomes (`ID`, `NAMES`, `ESSENCES`, `DUSTS`, `BOLTS`), `PRESETS` (receitas sem o catálogo), `DEFAULT_FAVS`, tabela de desencanto (`DE`, `ESS_PAIR`) |
 | `Catalogo.lua` | só dado, gerado por script (não edite a mão): receitas do Classic, itens de coleta, preços aproximados de NPC e nomes, em `NS.catalog` |
 | `Data/Catalog.lua` | `Catalog()` monta as tabelas do catálogo na primeira vez que alguém precisa |
-| `Core/Util.lua` | `GetInfo`, `GetIcon`, `ItemName`, `Money`, `Fee`, `MaxBuy` (o único "compre até": volta por unidade / (1 + margem)), `ProfitFloor` ("lucro acima de"), `Ago`, `Pct`, `Color`, `FmtQty`, `After` (timer) |
+| `Core/Util.lua` | `GetInfo`, `GetIcon`, `ItemName`, `Money`, `MoneyRounded` (números grandes dos cartões), `MoneyShort` (eixos dos gráficos: 120g, 4.5g, 80s), `SignedMoney` (+/- com cor), `Fee`, `MaxBuy` (o único "compre até": volta por unidade / (1 + margem)), `ProfitFloor` ("lucro acima de"), `Ago`, `Midnight` (meia-noite de N dias atrás), `Pct`, `ProfitLevel` (o único critério de nível do lucro: 10%+ / 3%+), `Color`, `FmtQty`, `Trim1`, `After` (timer) |
 | `Core/Database.lua` | `InitDB`: valores padrão do `FlipFacilDB` e limpeza de dados antigos |
-| `Prices/Prices.lua` | `Price`, `PriceByName`, `SavePrice` (com histórico) e `Market` (média de 7 dias, `Observe`, `PruneMarket`) |
+| `Prices/Prices.lua` | `Price`, `PriceByName`, `SavePrice` (com histórico) e `Market` (média de 7 dias e "compre até" `upTo`, `Observe`, `PruneMarket`) |
 | `Recipes/Recipes.lua` | `GetRecipe`, `FavKey`, `AltView`, `AllRecipes`, `RecipesUsing`, `NameOf`, `NpcPrice`, `ToggleFav` |
 | `Recipes/RecipeCost.lua` | `MatCost` (conta em cadeia: `BuyCost`, `ChainCost`, `Makers`, `CanMake`), `ChainNames`, `OutPrice`, `RecipeProfit` |
 | `Recipes/Professions.lua` | `MyProfessions`, `ProfCounts`, `ProfRead`, `ReadProfession` |
-| `Market/Sales.lua` | giro: `CommodityBook`, `ItemBook`, `RecordDepth`, `EatenFromBottom`, `SalesRate`, `SalesText`, `DaysToSell` (dias pra vender o estoque), `SuggestedLot` (lote que vende em 12 h) |
+| `Market/Sales.lua` | giro: `CommodityBook`, `ItemBook` (anúncios dos outros e os seus), `RecordDepth`, `EatenFromBottom`, `OwnChanged` (seu anúncio novo ou tirado muda a foto), `SalesRate`, `TrustedRate` (giro com 1 h ou mais observada), `SalesText`, `DaysToSell` (dias pra vender o estoque), `SuggestedLot` (lote que vende em 12 h), `DipCheck` (baixa passageira ou queda, lucro total), `UnitsAhead`, `BehindQuickLots` (preço atrás dos lotes que somem rápido) |
 | `Trading/Purchases.lua` | Minhas compras: `RegisterPurchase`, `TargetSell`, `ParseBuyArgs`, `LastBuy` (preço da última compra) |
 | `Trading/Disenchant.lua` | `CanDisenchant` (equipamento verde/azul, menos varinha), `DisenchantValue`, `DisenchantDeals` (itens do leilão que valem mais desencantados) |
 | `Trading/BuyLimits.lua` | preço máximo de compra por uso: `BuyLimits` (revender, Bolt, desencantar, essência) |
-| `Ledger/Ledger.lua` | extrato, registro: `LedgerAdd`; anúncios (hooks em `PostCommodity`/`PostItem`), aviso de venda, compra de item (`PlaceBid`), depósito perdido (`AuctionLost`), aba Leilões (`RequestOwned`, `SyncOwned`, `SoldRow`), correio (`RefreshMailCache`, `MatchPending`, `OnTakeMail`), fabricação (`RecipeForSpell`, `CheckEssences`, `AddCraft`), desencanto (`DisenchantSource`, `LootItems`, `AddDisenchant`), `Prune` |
-| `Ledger/LedgerStats.lua` | extrato, contas: `Totals` (por item, com estoque, vendas a caminho e custo passado do material pro produto e do item desencantado pro que saiu), `PendInfo`, `StockCost`, `LastSale` (última venda do item) |
-| `Report/Report.lua` | `BuildModel` (seções e linhas da janela), `BuildReport` (texto pro chat), `FavRow`, `FlipRow`, `RecipeTipBody`, coluna `% Compra` (`AddBuyPct`) |
+| `Ledger/Ledger.lua` | extrato, registro: `LedgerAdd`; anúncios (hooks em `PostCommodity`/`PostItem`), aviso de venda, compra de item (`PlaceBid`), depósito perdido (`AuctionLost`, `EstimateDeposit`), aba Leilões (`RequestOwned`, `SyncOwned`, `SoldRow`, `ClosestNotice`, `AlreadyTaken`), correio (`RefreshMailCache`, `MatchPending`, `OnTakeMail`, `DropMissing`), fabricação (`RecipeForSpell`, `CheckEssences`, `AddCraft`, `OpenCraftLine`), desencanto (`DisenchantSource`, `LootItems`, `AddDisenchant`), `Prune` |
+| `Ledger/LedgerStats.lua` | extrato, contas: `Totals` (saldo do período `saldo`; por item, com estoque, lucro realizado `realized`, vendas a caminho — `pendOf`: quanto vale cada "a receber", limitado ao lote — e custo passado do material pro produto e do item desencantado pro que saiu), `PendInfo`, `StockCost`, `LastSale` (última venda do item) |
+| `Report/Report.lua` | `BuildModel` (seções e linhas da janela), `BuildReport` (texto pro chat), `FavRow`, `FlipRow` (MATERIAL BARATO, com `BuyItems` e `MadeItems`), `RecipeTipBody`, coluna `% Custo` (`AddCostPct`), `SetProfit` (lucro, dinheiro e % de uma linha), `RowProfitHour` (lucro por hora de uma linha) |
+| `Report/ChartData.lua` | dados dos gráficos (só lê, não cria frame): `ChartFlow` (resultado por hora/dia e acumulado, com `Totals`), `ChartRealized`, `ChartItemProfit`, `ChartPriceSeries` (histórico e média de cada dia), `ChartBook` (livro de ofertas da última foto), `ChartSalesTiming` (vendas por hora e dia da semana), `ChartOpportunities` e `ChartTopProfitHour` (linhas da janela com giro), `ChartItems`, `CHART_PERIODS`, `ChartPeriod`, `ChartPriceFrom` |
 | `Leveler/LevelerData.lua` | Upar: `LEVEL_ROUTES`, `LEVEL_RECIPES`, `LEVEL_NAMES`, `VENDOR_ITEMS` |
 | `Leveler/LevelerPlan.lua` | Upar: `BuildPlan` (passos, compras e sobras), `UnitCost` (fazer x comprar) |
 | `Scan/Scan.lua` | pesquisa automática: `SECTION_SCAN`, `SCAN_SETS`, `CoverNames`, `BuildQueries`, `StartScan`, `StartScanList`, `StopScan`, `SendNext`, `ScanGotItem` |
-| `Prices/AuctionCapture.lua` | guarda os preços dos resultados de busca do leilão (`SaveBrowse`, `SaveBook`) |
+| `Prices/AuctionCapture.lua` | guarda os preços dos resultados de busca do leilão, sem o seu anúncio (`SaveBrowse` com `OwnMin`, `SaveBook`) |
 | `Trading/BuyDetect.lua` | detecção de compra de commodity (`StartCommoditiesPurchase` + `COMMODITY_*`) |
 | `Prices/VendorPrices.lua` | `SaveVendorPrices` |
 | `Recipes/ProfessionImport.lua` | lê as receitas da profissão aberta (`SchematicOf`, `ImportOpenProfession`, `QueueImport`), confere o catálogo com o jogo (`CheckCatalog`) e avisa profissão não lida |
-| `UI/Theme.lua` | visual comum das janelas: `CreateWindow` (fundo, barra de título, fechar), `Button` (`primary` = ação principal), `CloseButton`, `SimpleTip`, listas (`AddInset`, `AddStripe`/`SetStripe`, `AddHover`), cabeçalhos (`StyleSection`, `SectionHeader`), `StylePanel`, `StyleStatusBar`, `Separator` |
+| `UI/Theme.lua` | visual comum das janelas: paleta `COLORS` e fontes `FONT`, `Text` (texto que não quebra), `CreateWindow` (fundo, barra de título com a marca, fechar), `Button`/`SetButtonKind` (`primary`, `secondary`, `ghost`, `danger`), `CloseButton`, `ShowTip`/`SimpleTip`, `Card`, `ScrollFrame` (barra fina), `ListArea`/`ListWidth` (lista com rolagem num cartão), listas (`AddInset`, `AddStripe`/`SetStripe`, `AddHover`), cabeçalhos (`StyleSection`, `SectionHeader`), `Segmented` (botões lado a lado), `NavTabs` (abas da barra de título), `EditBox`, `SearchBox`, `StatTile` (cartão de indicador), `Badge`/`SetPctBadge` (selo de %), `LevelColor`, `StylePanel`, `StyleStatusBar`, `Separator` |
 | `UI/AHPanel.lua` | painel embaixo do leilão (base das ajudas na compra e na venda): `CreateAHPanel`, `PlaceUnderAH` (encosta embaixo das abas) |
 | `UI/Tooltip.lua` | linhas no tooltip dos itens (`AddLines`, `OnTooltip`) |
-| `UI/MainWindow.lua` | janela principal (`CreateWindow`, `Render`, `RefreshWindow`, `RefreshAll`, `QueueRefresh`, `SetStatus`) |
+| `UI/MainWindow.lua` | janela principal (`CreateWindow`, abas `NAV`, cartões `UpdateKPIs`/`BestRow`, busca `Refilter`, `Render`, `RefreshWindow`, `RefreshAll`, `QueueRefresh`, `SetStatus`, `LinkToChat`) |
 | `UI/RecipePicker.lua` | janela Receitas (`CreatePicker`, `RefreshPicker`, `RenderPickerRows`, `TogglePicker`) |
 | `UI/Minimap.lua` | botão do minimapa |
 | `UI/LevelerWindow.lua` | janela Upar (`CreateLeveler`, `RefreshLeveler`, `ScanPlan`) |
-| `UI/LedgerWindow.lua` | janela Extrato (`CreateLedger`, `RefreshLedger`, `EntryRow`, `ItemRows`) |
+| `UI/LedgerWindow.lua` | janela Extrato (`CreateLedger`, `RefreshLedger`, `EntryRow`, `ItemRows`, cartões `RefreshFooter`) |
+| `UI/ChartKit.lua` | kit de gráficos (`ChartKit.New`): cartão com título, legenda e botão Tabela; `Columns` (colunas), `HBars` (barras deitadas, com pedaços e linha de corte), `Lines` (linhas ou degraus no tempo, com linhas de referência), `Scatter` (pontos com eixo log); eixos, dica do mouse (`Hover`, `NearestX`, `NearestXY`) e `SetTable`/`ShowTable` |
+| `UI/ChartsWindow.lua` | janela Gráficos (`CreateCharts`, `Render`, abas `RenderResult`, `RenderItem`, `RenderOpp`, `RenderHours`), `ToggleCharts`, `ShowChartsItem`, `RefreshCharts` |
 | `UI/LogExport.lua` | `/ff log` |
-| `UI/SellHelper.lua` | ajuda na hora de anunciar (`Install`, `CurrentSell`, `Competition`, `CostOf`, `Suggest`, `ProfitLine`, `LastBuyLine`, `Deposit`, `EssenceHint`, `LotHint`, `Update`) |
+| `UI/SellHelper.lua` | ajuda na hora de anunciar (`Install`, `CurrentSell`, `Competition`, `CostOf`, `Suggest`, `ProfitLine`, `LastBuyLine`, `Deposit`, `EssenceHint`, `LotHint`, `AheadHint`, `LongPostHint`, `Update`) |
 | `UI/BuyHelper.lua` | ajuda na hora de comprar (`CurrentBuy`, `CommodityCost`, `ItemListings`, `LimitsLine`, `StockLine`, `HistoryLine`, `Update`, `ToggleBuyHelper`) |
 | `Core/Commands.lua` | comandos `/ff` |
 | `Core/Events.lua` | eventos gerais -> módulo que cuida de cada um (o Extrato, a ajuda na hora de anunciar e a detecção de compra têm os eventos nos próprios arquivos) |
@@ -841,4 +998,5 @@ Todos dividem a tabela `NS`, que o WoW passa pra cada arquivo do addon
   se carrega antes.
 - Arquivo novo: coloque no `.toc` depois dos arquivos de que ele depende.
 
-Veja também o [CHANGELOG.md](CHANGELOG.md) para o histórico de versões.
+Veja também o [CHANGELOG.md](CHANGELOG.md) para o histórico de versões e o
+[PENDENCIAS.md](PENDENCIAS.md) para os ajustes encontrados e ainda não feitos.

@@ -64,7 +64,8 @@ local SECTION_SCAN = {
       end
     end
   end,
-  -- ABAIXO DA MEDIA: confere se os itens da secao continuam baratos
+  -- MATERIAL BARATO: confere se os itens da secao continuam baratos (a busca
+  -- por item tira a foto que diz se e baixa passageira ou queda)
   flip = function(c)
     for _, s in ipairs(BuildModel()) do
       if s.key == "flip" then
@@ -228,14 +229,14 @@ StopScan = function(msg)
   if not State.scan then return end
   State.scan = nil
   NS.SetScanProgress(0)
-  NS.SetStatus(msg or "|cffffff00Pesquisa interrompida.|r", 5)
+  NS.SetStatus(msg or "|cffe3b341Pesquisa interrompida.|r", 5)
   NS.RefreshAll()
 end
 
 function SendNext()
   if not State.scan then return end
   if not State.ahOpen then
-    StopScan("|cffff4040Leilao fechado. Pesquisa cancelada.|r")
+    StopScan("|cffef5350Leilao fechado. Pesquisa cancelada.|r")
     return
   end
   State.scan.i = State.scan.i + 1
@@ -246,16 +247,16 @@ function SendNext()
     State.scan = nil
     NS.SetScanProgress(0)
     if kind == "linha" then
-      NS.SetStatus("|cff00ff00Preco atualizado.|r", 4)
+      NS.SetStatus("|cff26a69aPreco atualizado.|r", 4)
     elseif kind == "lista" then
-      NS.SetStatus("|cff00ff00Precos da lista atualizados!|r", 6)
+      NS.SetStatus("|cff26a69aPrecos da lista atualizados!|r", 6)
       ListSummary(recipes)
     elseif kind == "secao" then
-      NS.SetStatus("|cff00ff00Precos de " .. section.title .. " atualizados!|r", 6)
+      NS.SetStatus("|cff26a69aPrecos de " .. section.title .. " atualizados!|r", 6)
       if section.key == "fav" then ScanSummary() end
     else
       DB.lastScan = time()
-      NS.SetStatus("|cff00ff00Precos atualizados!|r", 6)
+      NS.SetStatus("|cff26a69aPrecos atualizados!|r", 6)
       ScanSummary()
     end
     NS.RefreshAll()
@@ -293,7 +294,7 @@ function SendNext()
         ok = pcall(C_AuctionHouse.SendBrowseQuery, query)
       end
       if not ok then
-        StopScan("|cffff4040O jogo bloqueou a pesquisa automatica.|r")
+        StopScan("|cffef5350O jogo bloqueou a pesquisa automatica.|r")
         return
       end
     end
@@ -322,11 +323,11 @@ end
 -- da lista)
 StartScanList = function(queries, kind, recipes, section)
   if not State.ahOpen or not C_AuctionHouse or not C_AuctionHouse.SendBrowseQuery then
-    NS.SetStatus("|cffff4040Abra o leilao pra pesquisar.|r", 4)
+    NS.SetStatus("|cffef5350Abra o leilao pra pesquisar.|r", 4)
     return
   end
   if State.scan then
-    NS.SetStatus("|cffffff00Espere a pesquisa atual terminar (ou clique em Parar).|r", 4)
+    NS.SetStatus("|cffe3b341Espere a pesquisa atual terminar (ou clique em Parar).|r", 4)
     return
   end
   if not queries or #queries == 0 then return end
@@ -339,15 +340,15 @@ end
 -- janela ("ess", "bolt", ...) pra atualizar so ela
 StartScan = function(what)
   if not State.ahOpen then
-    NS.SetStatus("|cffff4040Abra o leilao primeiro.|r", 4)
+    NS.SetStatus("|cffef5350Abra o leilao primeiro.|r", 4)
     return
   end
   local set = SCAN_SETS[what]
   if not set and not SECTION_SCAN[what] then return end
   local queries = BuildQueries(set or { what })
   if #queries == 0 then
-    NS.SetStatus(what == "favoritos" and "|cffff4040Nenhum favorito pra pesquisar. Clique em Receitas.|r"
-      or "|cffffff00Nada pra pesquisar nesta secao.|r", 5)
+    NS.SetStatus(what == "favoritos" and "|cffef5350Nenhum favorito pra pesquisar. Clique em Receitas.|r"
+      or "|cffe3b341Nada pra pesquisar nesta secao.|r", 5)
     return
   end
   if set then

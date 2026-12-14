@@ -106,8 +106,14 @@ end
 --   days  = dias com preco; obs = observacoes
 --   cur   = menor preco agora; stale = com mais de 1 hora
 --   diff  = cur / med - 1 (-0.2 = 20% abaixo da media)
---   flip  = { profit, pct, upTo } quando comprar agora e revender pela media
---           da a margem (precisa de preco de 2 dias ou mais e preco fresco)
+--   upTo  = compre ate: o maximo a pagar pra revender pela media com a margem
+--   flip  = { profit, pct, upTo, book } quando comprar agora e revender pela
+--           media da a margem (precisa de preco de 2 dias ou mais e preco
+--           fresco) e nao e queda do mercado. book = DipCheck (Market/Sales):
+--           unidades baratas, perto da media e lucro total; nil sem foto
+--           recente das listagens (nao deu pra conferir)
+--   drop  = o mesmo, quando a foto mostra queda: mais unidade barata do que
+--           perto da media. Nao e oportunidade: a media e que esta atrasada
 --   text  = "agora 20% abaixo  25s (3 dias)", pro lado direito dos tooltips
 function Market(id)
   local M = DB and DB.market and id and DB.market[id]
@@ -124,7 +130,9 @@ function Market(id)
   if k == 0 then return nil end
   table.sort(vals)
   local med = (k % 2 == 1) and vals[(k + 1) / 2] or (vals[k / 2] + vals[k / 2 + 1]) / 2
-  local mk = { med = med, days = k, obs = obs }
+  -- upTo: o maximo a pagar pra revender pela media com a margem (vale
+  -- mesmo sem oportunidade agora; os graficos mostram como linha)
+  local mk = { med = med, days = k, obs = obs, upTo = MaxBuy(med * (1 - Fee())) }
   local cur, stale = Price(id)
   local cmp = ""
   if cur and cur > 0 then
@@ -134,14 +142,18 @@ function Market(id)
     local pct = profit / cur * 100
     local margin = DB.margin or 15
     if k >= 2 and not stale and pct >= margin then
-      mk.flip = { profit = profit, pct = pct, upTo = MaxBuy(net) }
+      local f = { profit = profit, pct = pct, upTo = mk.upTo }
+      f.book = NS.DipCheck(id, med, net, f.upTo) -- Market/Sales.lua carrega depois: so na hora de usar
+      if f.book and f.book.drop then mk.drop = f else mk.flip = f end
     end
-    if math.abs(mk.diff) >= 0.005 then
-      cmp = string.format(mk.diff < 0 and "|cff00ff00agora %.0f%% abaixo|r  " or "|cffffaa00agora %.0f%% acima|r  ",
+    if mk.drop then
+      cmp = string.format("|cffe3b341caiu: agora %.0f%% abaixo|r  ", math.abs(mk.diff) * 100)
+    elseif math.abs(mk.diff) >= 0.005 then
+      cmp = string.format(mk.diff < 0 and "|cff26a69aagora %.0f%% abaixo|r  " or "|cffe3b341agora %.0f%% acima|r  ",
         math.abs(mk.diff) * 100)
     end
   end
-  mk.text = cmp .. Money(med) .. " |cff888888(" .. k .. (k == 1 and " dia" or " dias") .. ")|r"
+  mk.text = cmp .. Money(med) .. " |cff8b949e(" .. k .. (k == 1 and " dia" or " dias") .. ")|r"
   return mk
 end
 

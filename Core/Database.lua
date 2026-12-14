@@ -18,6 +18,7 @@ local UI_TABLES = {
   "picker",
   "level",  -- janela Upar: prof, from, to
   "ledger", -- janela Extrato: period, view
+  "charts", -- janela Graficos: tab, period, item
 }
 
 -- taxa do leilao da faccao no Forever (o neutro cobra 15%: /ff taxa 15)

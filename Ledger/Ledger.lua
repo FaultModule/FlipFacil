@@ -5,6 +5,7 @@ local DB
 NS.OnDBReady(function(db) DB = db end)
 local ESSENCES, NAMES, After, Fee, GetInfo = NS.ESSENCES, NS.NAMES, NS.After, NS.Fee, NS.GetInfo
 local ItemName, Money, NameOf, Say = NS.ItemName, NS.Money, NS.NameOf, NS.Say
+local CanDisenchant, OwnChanged = NS.CanDisenchant, NS.OwnChanged
 local LedgerAdd
 
 ---------------------------------------------------------------------------
@@ -20,17 +21,20 @@ local LedgerAdd
 --                   vem da aba Leiloes do leilao; so com o aviso, unit e
 --                   upTo (o lote anunciado)
 --   k = "deposito"  deposito perdido: o anuncio expirou ou foi cancelado
+--                   (est = estimado: o addon nao viu o anuncio ser criado)
 --   k = "fez"       fabricou (leva o custo dos materiais pro produto)
 --   k = "desenc"    desencantou q unidades do item id; out = { { id, n, q } }
 --                   o que saiu (po, essencia, fragmento). O custo do item
 --                   vai pro que saiu
 -- Quando voce pega o dinheiro no correio, o "a receber" vira "venda" no
--- mesmo lugar (hora em que achou comprador; took = hora que pegou), com o
--- valor exato da nota do leilao.
+-- mesmo lugar (hora em que achou comprador; took = hora que pegou; mailAt =
+-- hora prevista da carta), com o valor exato da nota do leilao. "A receber"
+-- cuja carta nao estava no correio 1h depois da hora prevista sai sozinho.
 -- pre = venda de anuncio de antes do extrato comecar (DB.ledgerFrom, ou
 -- /ff limparextrato): o custo dela nao esta no extrato, entao nao conta.
 -- DB.auctions[auctionID] = seus anuncios, pra saber o que vendeu (o aviso
--- do jogo so traz o numero do anuncio): { id, n, q, unit ou buyout, dep, t }
+-- do jogo so traz o numero do anuncio): { id, n, q, unit ou buyout, dep, t,
+-- dur } (dur = duracao: 1 = 12h, 2 = 24h, 3 = 48h)
 
 local LEDGER_CAP = 3000
 local DAY = 86400
@@ -116,7 +120,7 @@ if C_AuctionHouse and C_AuctionHouse.PostCommodity then
       local ok, d = pcall(C_AuctionHouse.CalculateCommodityDeposit, id, duration, quantity)
       if ok then dep = d end
     end
-    pendingPost = { id = id, q = quantity or 1, unit = unitPrice, dep = dep }
+    pendingPost = { id = id, q = quantity or 1, unit = unitPrice, dep = dep, dur = duration, t = time() }
   end)
 end
 if C_AuctionHouse and C_AuctionHouse.PostItem then
@@ -128,17 +132,26 @@ if C_AuctionHouse and C_AuctionHouse.PostItem then
       local ok, d = pcall(C_AuctionHouse.CalculateItemDeposit, loc, duration, quantity)
       if ok then dep = d end
     end
-    -- item nao empilha: cada unidade vira um anuncio
-    pendingPost = { id = id, q = quantity or 1, buyout = buyout or bid, dep = dep, each = true }
+    -- item nao empilha: cada unidade vira um anuncio. So com lance (sem
+    -- preco de compra) nao aparece na foto do giro (ItemBook)
+    pendingPost = { id = id, q = quantity or 1, buyout = buyout or bid, dep = dep, dur = duration, each = true,
+      t = time(), bidOnly = not (buyout and buyout > 0) or nil }
   end)
+end
+
+-- preco por unidade de um anuncio seu (como na foto do giro)
+local function UnitPrice(a)
+  return a.unit or (a.buyout and math.floor(a.buyout / math.max(1, a.q or 1) + 0.5))
 end
 
 local function OnAuctionCreated(auctionID)
   local p = pendingPost
   if not p or not auctionID then return end
   local per = p.each and p.q > 1
-  DB.auctions[auctionID] = { id = p.id, n = ItemName(p.id), t = time(), unit = p.unit, buyout = p.buyout,
-    q = per and 1 or p.q, dep = p.dep and (per and math.floor(p.dep / p.q + 0.5) or p.dep) }
+  local a = { id = p.id, n = ItemName(p.id), t = time(), unit = p.unit, buyout = p.buyout,
+    q = per and 1 or p.q, dep = p.dep and (per and math.floor(p.dep / p.q + 0.5) or p.dep), dur = p.dur }
+  DB.auctions[auctionID] = a
+  if not p.bidOnly then OwnChanged(a.id, UnitPrice(a), a.q, p.t) end -- a foto do giro ganha o anuncio
   if per then
     p.left = (p.left or p.q) - 1
     if p.left > 0 then return end
@@ -157,6 +170,20 @@ local function SameItem(e, id, n) return (id and e.id == id) or (n and e.n == n)
 -- junto com o dinheiro): espera uns segundos e, se veio aviso de venda do
 -- mesmo anuncio, nao conta perda nenhuma
 local lostWait = {} -- anuncios esperando pra ver se foi venda
+
+-- deposito de um anuncio que o addon nao viu criar (anunciado antes de ele
+-- guardar o deposito, ou por outro caminho): o que o jogo cobra pela duracao
+-- minima que bate com o tempo que faltava quando o addon viu o anuncio
+-- (a.dur). So commodity; nil se o jogo nao calcular
+local function EstimateDeposit(a)
+  local CA = C_AuctionHouse
+  if not (CA and CA.CalculateCommodityDeposit and a.id and a.q) then return nil end
+  local ok, d = pcall(CA.CalculateCommodityDeposit, a.id, a.dur or 1, a.q)
+  d = ok and tonumber(d)
+  if d and d > 0 then return d end
+end
+
+local depUnknownSaid = false -- aviso de deposito sem valor: uma vez por sessao
 local function AuctionLost(auctionID)
   local a = auctionID and DB.auctions[auctionID]
   if not a or lostWait[auctionID] then return end -- sem anuncio, ou outro aviso do mesmo
@@ -169,8 +196,16 @@ local function AuctionLost(auctionID)
     local sold = soldNow[auctionID]
     if sold and math.abs(sold - lostAt) <= 10 then return end
     if DB.auctions[auctionID] == a then DB.auctions[auctionID] = nil end
-    if a.dep and a.dep > 0 then
-      LedgerAdd({ k = "deposito", id = a.id, n = ItemName(a.id) or a.n, q = a.q, v = a.dep, auction = auctionID })
+    OwnChanged(a.id, UnitPrice(a), -(a.q or 1), lostAt) -- sai da foto do giro sem contar como venda
+    local dep, est = a.dep, nil
+    if not dep then dep, est = EstimateDeposit(a), true end
+    if dep and dep > 0 then
+      LedgerAdd({ k = "deposito", id = a.id, n = ItemName(a.id) or a.n, q = a.q, v = dep, est = est,
+        auction = auctionID })
+    elseif not a.dep and not depUnknownSaid then
+      depUnknownSaid = true
+      Say("o deposito perdido do anuncio de " .. (ItemName(a.id) or a.n or "?") .. " nao entrou no extrato: o "
+        .. "addon nao viu o anuncio ser criado e o jogo nao calcula o deposito desse tipo de item.")
     end
   end)
 end
@@ -396,7 +431,8 @@ local function OnTakeMail(i)
   local e = { k = "venda", id = id, n = inv.n, q = inv.q or InvoiceQty(inv, id, pends), v = net, bid = inv.bid,
     cut = inv.cut, dep = inv.dep, who = inv.who, took = now }
   if pend then
-    e.t, e.auction, e.row, e.pre = pend.t, pend.auction, pend.row, pend.pre
+    -- mailAt fica: separa esta venda de outra parcial do mesmo lote (SoldRow)
+    e.t, e.auction, e.row, e.pre, e.mailAt = pend.t, pend.auction, pend.row, pend.pre, pend.mailAt
     L[idx[1]] = e
     -- tira os outros de tras pra frente (a lista vem fora de ordem: os
     -- "pre" vao no fim)
@@ -422,6 +458,38 @@ for _, fn in ipairs({ "TakeInboxMoney", "AutoLootMailItem" }) do
   if _G[fn] then pcall(hooksecurefunc, fn, OnTakeMail) end
 end
 
+-- "a receber" cuja carta ja devia estar no correio quando voce abriu e nao
+-- estava (nem ficou la sem pegar): o aviso nunca vai virar dinheiro (venda
+-- lida duas vezes, aviso repetido, carta perdida). Sai do extrato com um
+-- aviso no chat; se a carta aparecer depois, ela entra como venda quando
+-- voce pegar. Roda quando voce fecha o correio
+local MAIL_GRACE = 3600 -- carta atrasada: espera mais 1h alem da hora prevista
+local MAIL_GONE_SHOW = 5 -- itens citados no aviso do chat
+local mailOpenedAt, inboxRead -- correio aberto: quando abriu; o jogo ja mandou a caixa
+local function DropMissing(openedAt)
+  local shown, total = 0, 0
+  if GetInboxNumItems then shown, total = GetInboxNumItems() end
+  if (total or 0) > (shown or 0) then return end -- mais cartas do que o jogo mostra: nao da pra saber
+  local waiting = {} -- itens com carta de venda ainda no correio
+  for i, inv in pairs(mailCache) do
+    if inv and not taken[i] then waiting[inv.n] = true end
+  end
+  local L, gone = DB.ledger, {}
+  for i = #L, 1, -1 do
+    local e = L[i]
+    if e.k == "receber" and not waiting[e.n]
+        and (e.mailAt or ((e.t or 0) + MAIL_DELAY)) + MAIL_GRACE <= openedAt then
+      gone[#gone + 1] = (e.n or "?") .. ((e.q and e.q > 1) and (" x" .. e.q) or "")
+      table.remove(L, i)
+    end
+  end
+  if #gone == 0 then return end
+  if NS.RefreshLedger then NS.RefreshLedger() end
+  local list = table.concat(gone, ", ", 1, math.min(#gone, MAIL_GONE_SHOW)) .. (#gone > MAIL_GONE_SHOW and ", ..." or "")
+  Say(string.format("extrato: %d aviso%s de venda sem carta no correio %s do extrato (%s). Se a carta aparecer, "
+    .. "ela entra quando voce pegar.", #gone, #gone > 1 and "s" or "", #gone > 1 and "sairam" or "saiu", list))
+end
+
 -- poe um movimento na ordem de tempo (venda vista agora que aconteceu antes)
 local function InsertByTime(e)
   local L = DB.ledger
@@ -429,6 +497,44 @@ local function InsertByTime(e)
   while pos > 1 and (L[pos - 1].t or 0) > e.t do pos = pos - 1 end
   table.insert(L, pos, e)
   while #L > LEDGER_CAP do table.remove(L, 1) end
+end
+
+-- O jogo usa o numero do anuncio em todas as vendas parciais do mesmo lote
+-- (na aba Leiloes e no aviso). Duas vendas parciais se separam pelo valor
+-- e, quando o valor e igual (mesma quantidade), pela hora da carta
+local ROW_SAME_MAIL = 10 -- mesma venda lida de novo: a carta chega na mesma hora (s)
+local ROW_NEAR = 900     -- aviso sem numero de anuncio: ate 15 min da hora da venda
+
+-- e a mesma venda? valor e hora da carta batem, quando os dois sabem
+local function SameSale(e, gross, mailAt)
+  if e.gross and gross and e.gross ~= gross then return false end
+  if e.mailAt and mailAt and math.abs(e.mailAt - mailAt) > ROW_SAME_MAIL then return false end
+  return true
+end
+
+-- "a receber" ainda sem linha da aba Leiloes, o mais perto da hora da venda,
+-- entre os que passam no filtro ok (maxD = distancia maxima, em segundos).
+-- Sem a hora da venda: o mais antigo
+local function ClosestNotice(L, soldT, ok, maxD)
+  local best, bestD
+  for _, e in ipairs(L) do
+    if e.k == "receber" and not e.row and ok(e) then
+      local d = soldT and math.abs((e.t or 0) - soldT) or 0
+      if (not maxD or d <= maxD) and (not bestD or d < bestD) then best, bestD = e, d end
+    end
+  end
+  return best
+end
+
+-- carta desta venda ja pega antes de ler a aba Leiloes?
+local function AlreadyTaken(L, aid, gross, mailAt)
+  for _, e in ipairs(L) do
+    if e.k == "venda" and e.auction == aid and not e.row and SameSale(e, nil, mailAt)
+        and (e.mailAt or not gross or e.bid == gross) then
+      return true
+    end
+  end
+  return false
 end
 
 -- uma venda da aba Leiloes (dinheiro a caminho): completa o "a receber"
@@ -440,35 +546,21 @@ local function SoldRow(aid, id, n, info, now)
   local mailAt = info.timeLeftSeconds and (now + info.timeLeftSeconds) or nil
   local soldT = mailAt and (mailAt - MAIL_DELAY) or nil
   local target
-  -- ja ligado a esta venda. O jogo reaproveita o numero do anuncio na linha
-  -- vendida de outra venda parcial do mesmo lote: valor diferente e outra
-  -- venda, nao pode sobrescrever a primeira
+  -- ja ligado a esta venda (outra venda parcial do lote nao pode
+  -- sobrescrever a primeira)
   for _, e in ipairs(L) do
-    if e.row == aid and (not e.gross or not gross or e.gross == gross) then
+    if e.row == aid and SameSale(e, gross, mailAt) then
       if e.k ~= "receber" then return false end -- dinheiro ja foi pego
       target = e
       break
     end
   end
-  if not target then -- aviso de venda do mesmo anuncio
-    for _, e in ipairs(L) do
-      if (e.k == "receber" or e.k == "venda") and e.auction == aid and not e.row then
-        if e.k ~= "receber" then return false end
-        target = e
-        break
-      end
-    end
-  end
-  if not target then -- aviso do mesmo item com outro numero, o mais perto da hora
-    local bestD
-    for _, e in ipairs(L) do
-      if e.k == "receber" and not e.row and SameItem(e, id, n) then
-        local d = soldT and math.abs((e.t or 0) - soldT) or 0
-        if d <= 900 and (not bestD or d < bestD) then target, bestD = e, d end
-      end
-    end
-  end
+  -- aviso de venda do mesmo anuncio; senao, aviso do mesmo item que veio sem
+  -- numero de anuncio (aviso com outro numero e de outra venda)
+  target = target or ClosestNotice(L, soldT, function(e) return e.auction == aid end)
+  target = target or ClosestNotice(L, soldT, function(e) return not e.auction and SameItem(e, id, n) end, ROW_NEAR)
   if not target then
+    if AlreadyTaken(L, aid, gross, mailAt) then return false end
     target = { k = "receber", t = soldT or now, id = id, n = n, auction = aid }
     -- vendeu antes do extrato comecar: quando o dinheiro chegar, nao conta
     if DB.ledgerFrom and soldT and soldT < DB.ledgerFrom - 60 then target.pre = true end
@@ -517,6 +609,12 @@ local function SyncOwned()
         end
         a.q = info.quantity or a.q
         if not a.buyout and info.buyoutAmount and info.buyoutAmount > 0 then a.unit = info.buyoutAmount end
+        -- sem deposito guardado: a duracao minima (1 = 12h, 2 = 24h, 3 = 48h)
+        -- que explica o tempo que falta, pra estimar a perda se cancelar
+        if not a.dep and not a.dur and info.timeLeftSeconds then
+          local s = info.timeLeftSeconds
+          a.dur = (s > DAY and 3) or (s > DAY / 2 and 2) or 1
+        end
       end
     end
   end
@@ -581,19 +679,68 @@ local function RecipeForSpell(spellID)
   return r
 end
 
--- anota "fez"; crafts seguidos da mesma receita (key) viram uma linha so
--- ("fez 20 Bronze Bar")
+-- crafts da mesma receita viram uma linha so ("fez 20 Bronze Bar") enquanto
+-- nao passam CRAFT_MERGE segundos entre um e outro
+local CRAFT_MERGE = 300
+local openCraft = {} -- receita (key) -> linha "fez" mais nova dela nesta sessao
+
+-- itens de um craft (produto e materiais), por id e por nome
+local function CraftItems(id, n, mats)
+  local s = {}
+  if id then s[id] = true end
+  if n then s[n] = true end
+  for _, m in ipairs(mats) do
+    if m.id then s[m.id] = true end
+    if m.n then s[m.n] = true end
+  end
+  return s
+end
+
+-- o movimento mexe em algum item do conjunto (nele, no que usou ou no que
+-- saiu dele)?
+local function Touches(e, s)
+  if (e.id and s[e.id]) or (e.n and s[e.n]) then return true end
+  for _, list in ipairs({ e.mats or {}, e.out or {} }) do
+    for _, m in ipairs(list) do
+      if (m.id and s[m.id]) or (m.n and s[m.n]) then return true end
+    end
+  end
+  return false
+end
+
+-- linha "fez" da receita que ainda pode receber mais crafts. Compra ou venda
+-- de outro item no meio nao atrapalha (fabricar enquanto compra no leilao),
+-- mas movimento do produto ou de um material sim: o extrato conta em ordem
+-- de tempo, e juntar na linha de antes usaria um material que, nessa ordem,
+-- ainda nao tinha sido comprado (mesma regra do desencanto)
+local function OpenCraftLine(key, s, now)
+  local L = DB.ledger
+  local f = openCraft[key]
+  if not f then -- depois de /reload: so a ultima linha do extrato, como antes
+    local last = L[#L]
+    if last and last.k == "fez" and last.spell == key then f = last end
+  end
+  if not f or now - (f.tl or f.t or 0) >= CRAFT_MERGE then return nil end
+  for i = #L, 1, -1 do
+    local e = L[i]
+    if e == f then return f end
+    if Touches(e, s) then return nil end
+  end
+end
+
 local function AddCraft(key, id, n, made, mats, crafts)
-  local L, now = DB.ledger, time()
-  local last = L[#L]
-  if last and last.k == "fez" and last.spell == key and now - (last.tl or last.t) < 300 then
+  local now = time()
+  local last = OpenCraftLine(key, CraftItems(id, n, mats), now)
+  if last then
     last.crafts, last.tl = last.crafts + crafts, now
     last.q = last.crafts * last.made
     if NS.RefreshLedger then NS.RefreshLedger() end
     return
   end
-  LedgerAdd({ k = "fez", spell = key, id = id, n = n, made = made, crafts = crafts, q = made * crafts,
-    mats = mats, tl = now })
+  local e = { k = "fez", spell = key, id = id, n = n, made = made, crafts = crafts, q = made * crafts,
+    mats = mats, tl = now }
+  LedgerAdd(e)
+  openCraft[key] = e
 end
 
 local function OnCraft(r)
@@ -641,6 +788,7 @@ local DE_LOOT_WAIT = 5       -- segundos entre o feitico e a janela de saque
 local DE_MERGE = 300         -- desencantos seguidos do mesmo item viram uma linha
 local lastUse                -- ultimo item clicado na bolsa
 local deTarget, deDone       -- inicio do desencanto (nome do alvo); feito, esperando o saque
+local deLast                 -- item do ultimo desencanto gravado (reserva sem clique nem nome)
 
 local SpellName = (C_Spell and C_Spell.GetSpellName) or (GetSpellInfo and function(id) return (GetSpellInfo(id)) end)
 local function IsDisenchant(spellID)
@@ -729,24 +877,32 @@ local function OnSpellSent(target, spellID)
 end
 
 -- qual item foi desencantado: o clique na bolsa perto do inicio do feitico
--- (com o mesmo nome, se o jogo mandou); senao, o nome
+-- (com o mesmo nome, se o jogo mandou); senao, o nome; senao, o item do
+-- desencanto anterior (numa sequencia e quase sempre o mesmo). Clique em
+-- item que nao desencanta nao conta: mexer numa pilha de po logo antes do
+-- feitico gravava "desencantou Strange Dust"
 local function DisenchantSource()
   local sent, u = deTarget, lastUse
   deTarget, lastUse = nil, nil -- um clique so vale pra um desencanto
+  if u and CanDisenchant(u.id) == false then u = nil end
   if sent then
     if u and math.abs(u.t - sent.t) <= DE_CLICK_WAIT and (not sent.n or sent.n == u.n or sent.n == u.full) then
       return u
     end
     local id = sent.n and IdForName(sent.n)
-    if id then return { id = id, n = sent.n } end
+    if id and CanDisenchant(id) ~= false then return { id = id, n = sent.n, full = sent.n } end
   elseif u and GetTime() - u.t <= DE_CAST_MAX then
     return u -- cliente sem o aviso de inicio do feitico
+  end
+  local last, named = deLast, sent and sent.n
+  if last and GetTime() - last.t <= DE_MERGE and (not named or named == last.n or named == last.full) then
+    return { id = last.id, n = last.n, full = last.full }
   end
 end
 
 local function OnDisenchantCast()
   local src = DisenchantSource()
-  if src then deDone = { id = src.id, n = src.n, t = GetTime() } end
+  if src then deDone = { id = src.id, n = src.n, full = src.full, t = GetTime() } end
 end
 
 local function OnLootReady()
@@ -755,6 +911,7 @@ local function OnLootReady()
   local out = LootItems()
   if #out == 0 then return end -- a lista ainda nao chegou: espera o proximo aviso
   deDone = nil
+  deLast = { id = d.id, n = d.n, full = d.full, t = GetTime() }
   AddDisenchant(d, out)
 end
 
@@ -788,9 +945,16 @@ lf:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
     OnLootReady()
   elseif event == "BAG_UPDATE_DELAYED" then
     CheckEssences()
-  elseif event == "MAIL_SHOW" or event == "MAIL_INBOX_UPDATE" then
+  elseif event == "MAIL_SHOW" then
+    mailOpenedAt, inboxRead = time(), false
+    RefreshMailCache()
+  elseif event == "MAIL_INBOX_UPDATE" then
+    if mailOpenedAt then inboxRead = true end
     RefreshMailCache()
   elseif event == "MAIL_CLOSED" then
+    -- o jogo pode mandar MAIL_CLOSED duas vezes: so a primeira confere
+    if inboxRead then DropMissing(mailOpenedAt) end
+    mailOpenedAt, inboxRead = nil, false
     if mailSession.n > 0 then
       Say(string.format("correio: %d venda%s no extrato (+%s). /ff extrato", mailSession.n,
         mailSession.n > 1 and "s" or "", Money(mailSession.v)))
