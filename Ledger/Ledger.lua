@@ -29,12 +29,14 @@ local LedgerAdd
 -- Quando voce pega o dinheiro no correio, o "a receber" vira "venda" no
 -- mesmo lugar (hora em que achou comprador; took = hora que pegou; mailAt =
 -- hora prevista da carta), com o valor exato da nota do leilao. "A receber"
--- cuja carta nao estava no correio 1h depois da hora prevista sai sozinho.
+-- cuja carta nao estava no correio 1h depois da hora prevista sai sozinho
+-- (com mais de 50 cartas no correio, fica e o chat avisa).
 -- pre = venda de anuncio de antes do extrato comecar (DB.ledgerFrom, ou
 -- /ff limparextrato): o custo dela nao esta no extrato, entao nao conta.
 -- DB.auctions[auctionID] = seus anuncios, pra saber o que vendeu (o aviso
 -- do jogo so traz o numero do anuncio): { id, n, q, unit ou buyout, dep, t,
--- dur } (dur = duracao: 1 = 12h, 2 = 24h, 3 = 48h)
+-- dur, q0, qAt } (dur = duracao: 1 = 12h, 2 = 24h, 3 = 48h; q0 = quanto
+-- estava a venda na hora qAt, a base pra saber quanto o anuncio vendeu)
 
 local LEDGER_CAP = 3000
 local DAY = 86400
@@ -150,6 +152,7 @@ local function OnAuctionCreated(auctionID)
   local per = p.each and p.q > 1
   local a = { id = p.id, n = ItemName(p.id), t = time(), unit = p.unit, buyout = p.buyout,
     q = per and 1 or p.q, dep = p.dep and (per and math.floor(p.dep / p.q + 0.5) or p.dep), dur = p.dur }
+  a.q0, a.qAt = a.q, a.t
   DB.auctions[auctionID] = a
   if not p.bidOnly then OwnChanged(a.id, UnitPrice(a), a.q, p.t) end -- a foto do giro ganha o anuncio
   if per then
@@ -310,6 +313,7 @@ local mailCount = 0
 -- o correio tem mais cartas do que o jogo mostra (contado com ele aberto:
 -- depois de fechar, o jogo pode nao contar mais as cartas)
 local mailHidden = false
+local mailTotal = 0 -- cartas no correio, contando as que o jogo nao mostra
 local function RefreshMailCache()
   local old, oldTaken = mailCache, taken
   mailCache, taken = {}, {}
@@ -317,6 +321,7 @@ local function RefreshMailCache()
   if GetInboxNumItems then n, total = GetInboxNumItems() end
   n = n or 0
   mailHidden = (total or 0) > n
+  mailTotal = total or n
   local shrank = n < mailCount
   mailCount = n
   for i = 1, n do
@@ -476,8 +481,28 @@ end
 local MAIL_GRACE = 3600 -- carta atrasada: espera mais 1h alem da hora prevista
 local MAIL_GONE_SHOW = 5 -- itens citados no aviso do chat
 local mailOpenedAt, inboxRead -- correio aberto: quando abriu; o jogo ja mandou a caixa
+-- "a receber" cuja carta ja devia ter chegado quando voce abriu o correio
+local function MailLate(e, openedAt)
+  return e.k == "receber" and MailTime(e) + MAIL_GRACE <= openedAt
+end
+
+-- mais cartas do que o jogo mostra: a carta atrasada pode estar escondida,
+-- entao nada sai (tirar uma venda de verdade esconderia o dinheiro dela no
+-- extrato ate voce pegar). Avisa no chat quantos avisos esperam, pra voce
+-- saber por que o extrato nao limpou
+local function WarnHidden(openedAt)
+  local late = 0
+  for _, e in ipairs(DB.ledger) do
+    if MailLate(e, openedAt) then late = late + 1 end
+  end
+  if late == 0 then return end
+  Say(string.format("extrato: o correio tem %d cartas e o jogo mostra so %d. %d aviso%s de venda com a carta "
+    .. "atrasada %s no extrato: pegue algumas cartas, feche e abra o correio de novo.", mailTotal, mailCount,
+    late, late > 1 and "s" or "", late > 1 and "ficam" or "fica"))
+end
+
 local function DropMissing(openedAt)
-  if mailHidden then return end -- mais cartas do que o jogo mostra: nao da pra saber
+  if mailHidden then return WarnHidden(openedAt) end
   local waiting = {} -- itens com carta de venda ainda no correio
   for i, inv in pairs(mailCache) do
     if inv and not taken[i] then waiting[inv.n] = true end
@@ -485,7 +510,7 @@ local function DropMissing(openedAt)
   local L, gone = DB.ledger, {}
   for i = #L, 1, -1 do
     local e = L[i]
-    if e.k == "receber" and not waiting[e.n] and MailTime(e) + MAIL_GRACE <= openedAt then
+    if MailLate(e, openedAt) and not waiting[e.n] then
       gone[#gone + 1] = (e.n or "?") .. ((e.q and e.q > 1) and (" x" .. e.q) or "")
       table.remove(L, i)
     end
@@ -650,6 +675,52 @@ local function SyncSold(aid, id, n, rows, now)
   return changed
 end
 
+-- O jogo as vezes repete o aviso de venda e a venda na aba Leiloes: em
+-- 15/12 as vendas de 22 e de 12 Bolt of Woolen Cloth de um anuncio vieram 4
+-- vezes cada, e o extrato ficou com 102 unidades a mais do que o anuncio
+-- tinha. As linhas de um anuncio nao podem somar mais do que ele vendeu
+-- desde a base (q0 na hora qAt, menos left = o que ainda esta a venda; 0
+-- quando a leitura nao trouxe a parte a venda): o que passa sai, do "a
+-- receber" mais novo pro mais velho. Se a carta de uma linha tirada chegar,
+-- ela entra quando voce pegar. Devolve as unidades tiradas
+local function TrimOversold(L, aid, a, left)
+  if not (a.q0 and a.qAt) then return 0 end
+  local cap = a.q0 - left
+  local lines, sum = {}, 0
+  for j, e in ipairs(L) do
+    if (e.k == "receber" or e.k == "venda") and (e.row == aid or e.auction == aid)
+        and (e.t or 0) >= a.qAt and e.q then
+      lines[#lines + 1], sum = j, sum + e.q
+    end
+  end
+  local cut = 0
+  for k = #lines, 1, -1 do
+    if sum <= cap then break end
+    local e = L[lines[k]]
+    if e.k == "receber" then
+      table.remove(L, lines[k])
+      sum, cut = sum - e.q, cut + e.q
+    end
+  end
+  return cut
+end
+
+-- TrimOversold em cada anuncio com venda lida agora (sold), com um aviso no
+-- chat (active = anuncio ainda a venda -> DB.auctions dele). true se tirou
+-- alguma linha
+local function TrimRepeats(sold, active)
+  local L, cuts = DB.ledger, {}
+  for aid in pairs(sold) do
+    local a = active[aid] or DB.auctions[aid]
+    local cut = a and TrimOversold(L, aid, a, active[aid] and a.q or 0) or 0
+    if cut > 0 then cuts[#cuts + 1] = (ItemName(a.id) or a.n or "?") .. " x" .. cut end
+  end
+  if #cuts == 0 then return false end
+  Say("extrato: venda repetida pelo jogo saiu do extrato (" .. table.concat(cuts, ", ")
+    .. "): o anuncio nao tinha tudo isso pra vender.")
+  return true
+end
+
 -- leu a aba Leiloes: vendas a caminho (exatas) e anuncios ativos (preco por
 -- unidade e quanto falta vender de cada lote)
 local function SyncOwned()
@@ -661,6 +732,7 @@ local function SyncOwned()
   local SOLD = (Enum and Enum.AuctionStatus and Enum.AuctionStatus.Sold) or 1
   local now, seen, changed = time(), {}, false
   local sold = {} -- anuncio -> { id, n, rows = vendas lidas agora }
+  local active = {} -- anuncio ainda a venda nesta leitura -> DB.auctions dele
   for i = 1, num do
     local ok, info = pcall(CA.GetOwnedAuctionInfo, i)
     local aid = ok and type(info) == "table" and info.auctionID
@@ -678,6 +750,8 @@ local function SyncOwned()
           DB.auctions[aid] = a
         end
         a.q = info.quantity or a.q
+        if not a.q0 then a.q0, a.qAt = a.q, now end -- anuncio de antes do q0: a base e esta leitura
+        active[aid] = a
         if not a.buyout and info.buyoutAmount and info.buyoutAmount > 0 then a.unit = info.buyoutAmount end
         -- sem deposito guardado: a duracao minima (1 = 12h, 2 = 24h, 3 = 48h)
         -- que explica o tempo que falta, pra estimar a perda se cancelar
@@ -691,6 +765,7 @@ local function SyncOwned()
   for aid, s in pairs(sold) do
     if SyncSold(aid, s.id, s.n, s.rows, now) then changed = true end
   end
+  if TrimRepeats(sold, active) then changed = true end
   -- anuncio que saiu da lista sem o addon ver (cancelou/expirou/vendeu)
   for aid, a in pairs(DB.auctions) do
     if not seen[aid] and now - (a.t or 0) > 60 then DB.auctions[aid] = nil end

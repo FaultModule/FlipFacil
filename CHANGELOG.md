@@ -632,6 +632,24 @@ Mageweave Bag`, que segue favoritada por padrão), que ficam só de
   aberto (`RefreshMailCache`). Os 32 "a receber" sem carta do seu extrato
   (30 da Greater Mystic Essence, 1 Strange Dust, 1 Lesser Astral Essence)
   devem sair na próxima vez que você abrir e fechar o correio.
+- **Extrato — venda repetida pelo jogo** (`Ledger/Ledger.lua`): em 15/12 o
+  jogo mandou 4 vezes o aviso e a linha da aba Leilões das vendas de 22 e
+  de 12 Bolt of Woolen Cloth de um anúncio, e o extrato ficou com 102 Bolts
+  (~5g 30s) a mais do que o anúncio tinha. Agora o anúncio guarda quanto
+  estava à venda numa hora base (`q0`, `qAt` em `DB.auctions`, ao anunciar
+  ou na primeira leitura da aba Leilões) e, a cada leitura, as linhas dele
+  não passam do que ele vendeu desde então (`q0` menos o que ainda está à
+  venda; sem a parte à venda na leitura, `q0`). O que passa sai do "a
+  receber" mais novo pro mais velho, com aviso no chat (`TrimOversold`,
+  `TrimRepeats`). Se a carta de uma linha tirada chegar, ela entra quando
+  você pegar.
+- **Extrato — correio cheio avisa no chat**: com mais cartas do que o
+  correio mostra, a limpeza dos "a receber" sem carta continua não
+  tirando nada (a carta pode estar escondida, e tirar uma venda de verdade
+  esconderia o dinheiro dela até você pegar), mas agora o chat diz quantos avisos ficaram e que é só pegar
+  algumas cartas e abrir o correio de novo (`WarnHidden`, `MailLate`).
+  Antes ela desistia em silêncio, e os 30 avisos falsos de Greater Mystic
+  Essence ficaram no extrato.
 - `MailTime` publicada (hora prevista da carta de um movimento; sem ela,
   1 h depois da venda); `NS.MAIL_DELAY` saiu (`UI/LedgerWindow.lua` usa
   `MailTime`).
